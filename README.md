@@ -1,6 +1,6 @@
 # 基于 Dify 的实验室安全小助手（项目一）
 
-本仓库位于 `D:\newwork\Security\lab-safe-assistant-dify-rag`，是从 `D:\newwork\lab-safe-assistant-workspace\lab-safe-assistant-github` 抽离出的**第一个项目**，只保留“基于 Dify 搭建 RAG 增强的大语言模型实验室安全小助手系统”所需的最小代码与材料。
+本仓库位于 `D:\newwork\Security\lab-safe-assistant-dify-rag`，是从原项目（GitHub `leileiverse/lab-safety-assistant`，已于 2026-08-03 归档）抽离出的**第一个项目**，只保留“基于 Dify 搭建 RAG 增强的大语言模型实验室安全小助手系统”所需的最小代码与材料。
 
 ## 0. 2026-08-01 当前快照
 
@@ -46,9 +46,9 @@
 - 事故复盘；
 - 复杂试点闭环材料。
 
-这些能力仍留在原项目中：
+这些能力留在原项目中（已归档，不再维护，仅作历史参考）：
 
-`D:\newwork\lab-safe-assistant-workspace\lab-safe-assistant-github`
+GitHub `leileiverse/lab-safety-assistant`（2026-08-03 归档；本机原副本 `D:\newwork\lab-safe-assistant-workspace\lab-safe-assistant-github` 已不存在）
 
 ## 2. 目录结构
 
@@ -155,9 +155,9 @@ python scripts/release/import_csv_to_dify_dataset.py --help
 
 原项目：
 
-`D:\newwork\lab-safe-assistant-workspace\lab-safe-assistant-github`
+GitHub `leileiverse/lab-safety-assistant`
 
-继续作为“大创优化版 / 实验室安全闭环管理原型”。
+曾作为“大创优化版 / 实验室安全闭环管理原型”，已于 2026-08-03 归档，不再维护（详见该仓库 `ARCHIVED.md`）。
 
 本项目：
 
@@ -170,8 +170,7 @@ python scripts/release/import_csv_to_dify_dataset.py --help
 
 本项目已按母版申报书：
 
-`D:
-ewwork\lab-safe-assistant-workspace\standard_from_doc.docx`
+`docs/proposal/standard_from_doc.docx`（本仓库内）
 
 完成标准课题版项目内容整理。当前不再按“大创闭环平台”扩展，而是聚焦申报书题目中的核心主线：
 

@@ -361,7 +361,7 @@ python scripts/quality_gate.py
 |------|------|------|
 | 8 | 语义检索（Embedding） | 当前关闭（`ENABLE_EMBEDDING=0`），开启需安装 `sentence-transformers` |
 | 9 | 多语言支持 | 当前以中文为主 |
-| 10 | 与原大创闭环项目整合 | 原项目在 `lab-safe-assistant-workspace/lab-safe-assistant-github` |
+| 10 | 与原大创闭环项目整合 | 原项目 GitHub `leileiverse/lab-safety-assistant` 已于 2026-08-03 归档，不再整合 |
 
 ---
 
@@ -399,7 +399,7 @@ python scripts/quality_gate.py
 
 ## 十二、备注
 
-1. **与原项目关系**：本项目是“标准课题版”，聚焦 RAG 问答；原大创闭环项目（风险评估、培训考核、管理看板等）仍在 `lab-safe-assistant-workspace/lab-safe-assistant-github` 中维护。
+1. **与原项目关系**：本项目是“标准课题版”，聚焦 RAG 问答；原大创闭环项目（风险评估、培训考核、管理看板等）原在 GitHub `leileiverse/lab-safety-assistant`，该仓库已于 2026-08-03 归档、不再维护。
 2. **数据安全**：`.env.dify_rag` 含敏感 Key，**已加入 .gitignore**，切勿手动提交。
 3. **运行时数据**：`artifacts/runtime/` 为自动生成监控数据，不纳入版本控制，如需历史记录请单独备份。
 4. **Windows 环境**：项目主要在 Windows + PowerShell 环境下开发和运行，部分脚本使用了 Windows 特定路径。
