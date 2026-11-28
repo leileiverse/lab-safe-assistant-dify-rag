@@ -35,7 +35,7 @@ from .kb_schema import KB_HEADERS
 logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL_NAME = "BAAI/bge-m3"
-DEFAULT_DOC_FIELDS: tuple[str, ...] = ("title", "question", "answer400")
+DEFAULT_DOC_FIELDS: tuple[str, ...] = ("title", "question")
 _FIELD_ALIASES: dict[str, tuple[str, int | None]] = {
     "answer400": ("answer", 400),
     "steps200": ("steps", 200),
@@ -62,7 +62,7 @@ def default_index_dir() -> Path:
     configured = os.getenv("RAG_INDEX_DIR")
     if configured:
         return Path(configured).expanduser()
-    return _repo_root() / ".cache" / "rag_index"
+    return _repo_root() / ".cache" / "rag_index_256_title_question"
 
 
 def _parse_fields(fields: Sequence[str] | str | None) -> tuple[str, ...]:
