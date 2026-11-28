@@ -285,6 +285,20 @@ def cmd_finalize(_: argparse.Namespace) -> None:
         if len(cands) == 1 and (qid, cands[0]) not in judged:
             judged[(qid, cands[0])] = v
             print(f"repaired id {qid} {kb} -> {cands[0]}")
+    # round-2 strict re-judgement (after the owner-delegated spot check failed on
+    # leniency) overrides round-1 grades; same prefix repair for truncated ids
+    for f in sorted((OUT / "judgements").glob("rejudge_r*.txt")):
+        for line in f.read_text(encoding="utf-8-sig").splitlines():
+            parts = line.strip().split("|", 3)
+            if line.startswith("#") or len(parts) < 3 or parts[2].strip() not in ("0", "1", "2"):
+                continue
+            qid, kb = parts[0].strip(), parts[1].strip()
+            if kb not in by_q[qid]:
+                cands = [k for k in by_q[qid] if k.startswith(kb + "-")]
+                if len(cands) != 1:
+                    raise SystemExit(f"rejudge id not in pool: {qid} {kb} ({f.name})")
+                kb = cands[0]
+            judged[(qid, kb)] = (parts[2].strip(), parts[3].strip() if len(parts) > 3 else "")
     missing = [(p["qid"], p["kb_id"]) for p in pool if (p["qid"], p["kb_id"]) not in judged]
     if missing:
         print(f"ERROR: {len(missing)} judged-pool rows have no grade, e.g. {missing[:5]}")
@@ -311,6 +325,10 @@ def cmd_finalize(_: argparse.Namespace) -> None:
                                           "source_group", "note")})
     queries += [{"qid": r["qid"], "set": "C", "query": r["query"], "category": "超范围",
                  "source_kb_id": "", "source_group": "", "note": r.get("note", "")} for r in c]
+    has2 = {p["qid"] for p in pool if p["grade"] == "2"}
+    for q in queries:  # A questions the KB cannot answer directly: kept, flagged, not scored
+        if q["set"] == "A" and q["qid"] not in has2:
+            q["note"] = "no_grade2:KB 中没有直接回答该问点的条目，不计入命中率"
     keep = {q["qid"] for q in queries}
     qrels = [{"qid": p["qid"], "kb_id": p["kb_id"], "grade": p["grade"]}
              for p in pool if p["qid"] in keep and p["grade"] != "0"]

@@ -42,6 +42,7 @@ DEFAULT_GOLD = ROOT / "artifacts" / "eval" / "retrieval_gold_v1"
 RUNS = ROOT / "artifacts" / "eval" / "retrieval_runs"
 KS = (1, 4, 10)
 DEPTH = 10
+RRF_N, RRF_K, RERANK_N = 50, 60, 20
 
 
 def read_csv(path: Path) -> list[dict[str, str]]:
@@ -75,6 +76,45 @@ def make_retriever(name: str):
             s = emb @ v
             order = np.argsort(-s)[:DEPTH]
             return [(rows[int(i)]["id"], float(s[int(i)])) for i in order]
+        return run
+    if name == "legacy_emb":
+        # the never-evaluated in-process bge-m3 branch of retrieve_citations()
+        os.environ["ENABLE_EMBEDDING"] = "1"
+        from web_demo.services.kb_service import retrieve_citations
+
+        def run(q: str):
+            return [(c.kb_id, c.score) for c in retrieve_citations(q, top_k=DEPTH)]
+        return run
+    if name in ("fused", "fused_rerank"):
+        # G0 (ledger T-5068): in-process dense + BM25, reciprocal-rank fusion,
+        # optionally re-ranked by bge-reranker-v2-m3. Default params, no tuning.
+        import numpy as np
+        import build_retrieval_gold as g
+        rows = g.kb_rows()
+        bm = g.BM25([g.tokenize_zh(g.doc_text(r)) for r in rows])
+        model, emb = g.dense_index(rows)
+        reranker = None
+        if name == "fused_rerank":
+            from sentence_transformers import CrossEncoder
+            reranker = CrossEncoder("BAAI/bge-reranker-v2-m3", device="cpu", max_length=512)
+        rerank_text = [f"{r['title']} {r['question']} {r['answer'][:600]}" for r in rows]
+
+        def run(q: str):
+            v = model.encode([q], normalize_embeddings=True)[0]
+            dense = [int(i) for i in np.argsort(-(emb @ v))[:RRF_N]]
+            sparse = bm.top(g.tokenize_zh(q), RRF_N)
+            fused: dict[int, float] = defaultdict(float)
+            for lst in (dense, sparse):
+                for rank, i in enumerate(lst):
+                    fused[int(i)] += 1.0 / (RRF_K + rank + 1)
+            order = sorted(fused, key=lambda i: (-fused[i], i))
+            if reranker is None:
+                return [(rows[i]["id"], fused[i]) for i in order[:DEPTH]]
+            cand = order[:RERANK_N]
+            sc = reranker.predict([(q, rerank_text[i]) for i in cand], activation_fn=None)
+            sc = [1 / (1 + math.exp(-float(x))) for x in sc]
+            best = sorted(zip(cand, sc), key=lambda t: (-t[1], t[0]))
+            return [(rows[i]["id"], s) for i, s in best[:DEPTH]] +                    [(rows[i]["id"], 0.0) for i in order[RERANK_N:RERANK_N + max(0, DEPTH - len(best))]]
         return run
     if name == "hybrid":
         from web_demo.services.kb_service import retrieve_citations  # switched by LABSAFE_RETRIEVER
@@ -124,6 +164,32 @@ def summarize(rows: list[dict]) -> dict:
     return {"n": len(rows), **{k: mean(rows, k) for k in METRIC_KEYS}}
 
 
+def load_split(gold: Path) -> dict[str, str]:
+    """Fixed tune/holdout split of group B, frozen in split_v1.csv.
+
+    Stratified by (source_group, category): inside each stratum queries are
+    ordered by sha1(qid) and alternately assigned, the first one to holdout.
+    Deterministic and blind to retrieval results.
+    """
+    path = gold / "split_v1.csv"
+    if not path.exists():
+        import hashlib
+        strata: dict[tuple[str, str], list[str]] = defaultdict(list)
+        for q in read_csv(gold / "queries.csv"):
+            if q["set"] == "B":
+                strata[(q["source_group"], q["category"])].append(q["qid"])
+        rows, flip = [], 0
+        for key in sorted(strata):
+            for qid in sorted(strata[key], key=lambda x: hashlib.sha1(x.encode()).hexdigest()):
+                rows.append({"qid": qid, "split": "holdout" if flip % 2 == 0 else "tune"})
+                flip += 1
+        with path.open("w", encoding="utf-8-sig", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=["qid", "split"])
+            w.writeheader()
+            w.writerows(rows)
+    return {r["qid"]: r["split"] for r in read_csv(path)}
+
+
 def pct(values: list[float], p: float) -> float:
     if not values:
         return 0.0
@@ -133,7 +199,7 @@ def pct(values: list[float], p: float) -> float:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--retriever", required=True, choices=["legacy", "bm25", "dense", "hybrid"])
+    ap.add_argument("--retriever", required=True, choices=["legacy", "legacy_emb", "bm25", "dense", "fused", "fused_rerank", "hybrid"])
     ap.add_argument("--gold-dir", default=str(DEFAULT_GOLD))
     ap.add_argument("--tag", default="")
     args = ap.parse_args()
@@ -158,18 +224,27 @@ def main() -> None:
                "latency_ms": round(ms, 1), "top1_score": round(res[0][1], 4) if res else 0.0,
                "top4": "|".join(ranked[:4]),
                "gold2": "|".join(k for k, g in qrels[q["qid"]].items() if g == 2)}
-        if q["set"] in ("A", "B"):
+        if q["set"] in ("A", "B") and not q.get("note", "").startswith("no_grade2"):
             row.update(score_query(ranked, qrels[q["qid"]]))
             row["unjudged@4"] = sum((q["qid"], k) not in judged_pairs for k in ranked[:4])
         if args.retriever == "legacy":
             row["oos"] = int(oos_decision(q["query"], res[:4]))
         per_query.append(row)
 
-    scored = [r for r in per_query if r["set"] in ("A", "B")]
+    scored = [r for r in per_query if r["set"] in ("A", "B") and "hit@4" in r]
     metrics: dict = {"retriever": args.retriever, "gold_dir": str(gold.relative_to(ROOT)),
                      "date": date.today().isoformat(), "overall_AB": summarize(scored)}
     for s in ("A", "B"):
         metrics[f"set_{s}"] = summarize([r for r in scored if r["set"] == s])
+    split = load_split(gold)
+    half = lambda qid: split[qid]
+    for h in ("tune", "holdout"):
+        hb = [r for r in scored if r["set"] == "B" and half(r["qid"]) == h]
+        metrics[f"B_{h}"] = summarize(hb)
+        metrics[f"B_{h}"]["hits@4"] = int(sum(r["hit@4"] for r in hb))
+        ext = [r for r in hb if r["source_group"] == "EXT"]
+        metrics[f"EXT_{h}"] = summarize(ext)
+        metrics[f"EXT_{h}"]["hits@4"] = int(sum(r["hit@4"] for r in ext))
     metrics["by_source_B"] = {g: summarize([r for r in scored if r["set"] == "B" and r["source_group"] == g])
                               for g in ("KB", "EXT")}
     cats = sorted({r["category"] for r in scored})
@@ -211,7 +286,7 @@ def main() -> None:
     for name, v in groups:
         lines.append(f"| {name} | {v['n']} | " + " | ".join(f"{v[k]:.3f}" for k in METRIC_KEYS) + " |")
     (out / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(json.dumps({k: metrics[k] for k in ("overall_AB", "set_A", "set_B", "by_source_B", "latency_ms", "set_C", "unjudged_in_top4")},
+    print(json.dumps({k: metrics[k] for k in ("overall_AB", "set_A", "set_B", "B_holdout", "EXT_holdout", "by_source_B", "latency_ms", "set_C", "unjudged_in_top4")},
                      ensure_ascii=False))
     print(f"-> {out}")
 
