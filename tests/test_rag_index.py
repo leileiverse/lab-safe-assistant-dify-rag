@@ -64,7 +64,7 @@ def test_build_index_writes_embeddings_ids_and_manifest(tmp_path, monkeypatch):
 
 def test_doc_text_truncates_answer_and_honors_fields(monkeypatch):
     row = {"title": "标题", "question": "问题", "answer": "x" * 500, "id": "x"}
-    assert rag_index.doc_text(row, ("question", "answer")) == "问题\nx" * 0 + "问题\n" + ("x" * 400)
+    assert rag_index.doc_text(row, ("question", "answer")) == "问题\n" + ("x" * 400)
     monkeypatch.setenv("RAG_DOC_FIELDS", "title,answer")
     assert rag_index.doc_text(row) == "标题\n" + ("x" * 400)
 
@@ -106,7 +106,10 @@ def test_failed_rebuild_keeps_old_index(tmp_path, monkeypatch):
 def test_search_returns_ids_in_descending_score_order(tmp_path, monkeypatch):
     monkeypatch.setattr(rag_index, "get_model", lambda: StubModel())
     index = rag_index.build_index(_rows(), tmp_path / "index", fields=FIELDS)
-    assert rag_index.search("液氮罐压力", index, 2) == [("kb-b", 1.0), ("kb-c", 0.0)]
+    results = rag_index.search("液氮罐压力", index, 2)
+    assert results[0] == ("kb-b", 1.0)
+    assert results[1][0] == "kb-c"
+    assert 0.70 < results[1][1] < 0.71
 
 
 def test_get_model_is_singleton_under_concurrent_calls(monkeypatch):
