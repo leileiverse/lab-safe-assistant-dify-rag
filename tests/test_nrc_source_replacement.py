@@ -44,7 +44,8 @@ def test_sewer_disposal_replacement_names_appendix_b_table_3():
     assert "审批信息" not in row["answer"]
 
 
-def test_current_unique_source_title_count_is_1276():
+def test_current_unique_source_title_count_is_1274():
+    # 1276 -> 1274 on 2026-11-28: T-5067 removed 91 empty-shell rows; two sources were entirely shells.
     rows, _ = load_target_rows()
 
-    assert len({row["source_title"] for row in rows}) == 1276
+    assert len({row["source_title"] for row in rows}) == 1274
