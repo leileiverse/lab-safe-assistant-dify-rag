@@ -141,7 +141,12 @@ def _filter_hybrid_entries_by_query_anchor(
     vector candidate, keep that narrower subset.
     """
 
+    mode = os.getenv("RAG_ANCHOR_MODE", "narrow").strip().lower()
+    if mode in {"none", "off", "c"}:
+        return entries
     anchored = _filter_entries_by_query_anchor(question, entries)
+    if mode in {"legacy", "a"}:
+        return anchored
     q = normalize_search_text(question)
     active_groups = [
         (name, terms)

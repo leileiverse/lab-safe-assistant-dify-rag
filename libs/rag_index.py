@@ -35,7 +35,11 @@ from .kb_schema import KB_HEADERS
 logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL_NAME = "BAAI/bge-m3"
-DEFAULT_DOC_FIELDS: tuple[str, ...] = ("title", "question", "answer")
+DEFAULT_DOC_FIELDS: tuple[str, ...] = ("title", "question", "answer400")
+_FIELD_ALIASES: dict[str, tuple[str, int | None]] = {
+    "answer400": ("answer", 400),
+    "steps200": ("steps", 200),
+}
 _model: Any = None
 _model_lock = threading.RLock()
 _load_warning_lock = threading.Lock()
@@ -70,7 +74,7 @@ def _parse_fields(fields: Sequence[str] | str | None) -> tuple[str, ...]:
         parsed = tuple(str(item).strip() for item in fields if str(item).strip())
     if not parsed:
         raise ValueError("RAG document fields cannot be empty")
-    unknown = [field for field in parsed if field not in KB_HEADERS]
+    unknown = [field for field in parsed if field not in KB_HEADERS and field not in _FIELD_ALIASES]
     if unknown:
         raise ValueError(f"Unknown RAG document fields: {unknown}")
     return parsed
@@ -86,9 +90,10 @@ def doc_text(row: Mapping[str, Any], fields: Sequence[str] | str | None = None) 
     selected = _parse_fields(fields)
     values: list[str] = []
     for field in selected:
-        value = "" if row.get(field) is None else str(row.get(field, ""))
-        if field == "answer":
-            value = value[:400]
+        source_field, limit = _FIELD_ALIASES.get(field, (field, 400 if field == "answer" else None))
+        value = "" if row.get(source_field) is None else str(row.get(source_field, ""))
+        if limit is not None:
+            value = value[:limit]
         values.append(value)
     return "\n".join(values)
 

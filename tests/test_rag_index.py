@@ -69,6 +69,19 @@ def test_doc_text_truncates_answer_and_honors_fields(monkeypatch):
     assert rag_index.doc_text(row) == "标题\n" + ("x" * 400)
 
 
+def test_doc_text_supports_bounded_field_aliases():
+    row = {
+        "title": "标题",
+        "question": "问题",
+        "answer": "a" * 500,
+        "steps": "s" * 300,
+        "id": "x",
+    }
+    assert rag_index.doc_text(row, "title,question,answer400,steps200") == (
+        "标题\n问题\n" + ("a" * 400) + "\n" + ("s" * 200)
+    )
+
+
 def test_load_index_rejects_kb_sha_mismatch(tmp_path, monkeypatch):
     model = StubModel()
     monkeypatch.setattr(rag_index, "get_model", lambda: model)

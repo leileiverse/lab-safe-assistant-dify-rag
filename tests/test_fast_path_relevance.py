@@ -1,12 +1,29 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from web_demo.services.fast_path_service import select_fast_path_citations
+from web_demo.services import kb_service
 from web_demo.services.kb_service import retrieve_citations
 
 
 class FastPathRelevanceTests(unittest.TestCase):
+    def test_hybrid_anchor_mode_can_disable_specific_narrowing(self) -> None:
+        rows = [
+            {"id": "incident", "title": "高压电源泄漏事故处置", "question": "高压电源泄漏事故", "tags": "高压电源 泄漏"},
+            {"id": "general", "title": "通用泄漏处置", "question": "泄漏怎么办", "tags": "泄漏"},
+        ]
+        question = "高压电源泄漏后怎么办？"
+        with self.subTest(mode="narrow"):
+            with patch.dict(kb_service.os.environ, {"RAG_ANCHOR_MODE": "narrow"}, clear=False):
+                self.assertEqual([r["id"] for r in kb_service._filter_hybrid_entries_by_query_anchor(question, rows)], ["incident"])
+        with self.subTest(mode="legacy"):
+            with patch.dict(kb_service.os.environ, {"RAG_ANCHOR_MODE": "legacy"}, clear=False):
+                self.assertEqual([r["id"] for r in kb_service._filter_hybrid_entries_by_query_anchor(question, rows)], ["incident", "general"])
+        with self.subTest(mode="none"):
+            with patch.dict(kb_service.os.environ, {"RAG_ANCHOR_MODE": "none"}, clear=False):
+                self.assertEqual([r["id"] for r in kb_service._filter_hybrid_entries_by_query_anchor(question, rows)], ["incident", "general"])
     def _select(self, question: str):
         retrieved = retrieve_citations(question, top_k=4)
         selected = select_fast_path_citations(
