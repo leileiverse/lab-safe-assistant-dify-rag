@@ -200,7 +200,9 @@ def build_index(
             "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
         (temp_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        saved_embeddings = np.load(temp_dir / "embeddings.npy", mmap_mode="r")
+        # Load a normal ndarray before the directory move; a Windows memory map
+        # keeps the temporary file open and prevents the rename.
+        saved_embeddings = np.load(temp_dir / "embeddings.npy")
         saved_ids = json.loads((temp_dir / "ids.json").read_text(encoding="utf-8"))
         if saved_embeddings.shape[0] != len(ids) or len(saved_ids) != len(ids):
             raise ValueError("written index count validation failed")
@@ -220,17 +222,29 @@ def _publish_directory(temp_dir: Path, destination: Path) -> None:
     try:
         if destination.exists():
             backup = destination.parent / f".{destination.name}.old-{uuid.uuid4().hex}"
-            os.replace(destination, backup)
-        os.replace(temp_dir, destination)
+            _move_directory(destination, backup)
+        _move_directory(temp_dir, destination)
     except Exception:
         if destination.exists() and destination != temp_dir:
             shutil.rmtree(destination, ignore_errors=True)
         if backup is not None and backup.exists() and not destination.exists():
-            os.replace(backup, destination)
+            _move_directory(backup, destination)
         raise
     else:
         if backup is not None and backup.exists():
             shutil.rmtree(backup)
+
+
+def _move_directory(source: Path, destination: Path) -> None:
+    """Rename a directory, with a Windows fallback for directory replacement."""
+
+    try:
+        os.replace(source, destination)
+    except PermissionError:
+        # Windows' MoveFileEx rejects replacing a directory in some filesystem
+        # configurations even when the destination does not exist. shutil.move
+        # performs the equivalent same-volume directory move in that case.
+        shutil.move(str(source), str(destination))
 
 
 def load_index(index_dir: Path | str, kb_path: Path | str) -> dict[str, Any] | None:
