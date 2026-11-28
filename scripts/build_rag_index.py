@@ -90,8 +90,11 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
     build = subparsers.add_parser("build", help="encode the complete KB")
     build.add_argument("--fields", default=None, help="comma-separated document fields")
-    build.add_argument("--max-seq-length", type=int, default=512)
-    build.add_argument("--batch-size", type=int, default=32)
+    # The public build_index API keeps its 512/32 defaults.  These CLI defaults
+    # are tuned for the documented CPU-only runtime so the full KB stays below
+    # the 15-minute acceptance budget on this host.
+    build.add_argument("--max-seq-length", type=int, default=256)
+    build.add_argument("--batch-size", type=int, default=8)
     build.add_argument("--out", default=str(default_index_dir()))
     build.add_argument("--kb", default=str(KB_PATH))
     build.add_argument("--model", default="BAAI/bge-m3")
