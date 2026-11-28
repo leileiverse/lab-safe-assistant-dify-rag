@@ -210,6 +210,19 @@ def main() -> None:
     for r in read_csv(gold / "qrels.csv"):
         qrels[r["qid"]][r["kb_id"]] = int(r["grade"])
     judged_pairs = {(r["qid"], r["kb_id"]) for r in read_csv(gold / "judged_pool.csv")}
+    # pool backfill (施工细则 §4): entries a newer retriever brought into the top 4
+    # that were never judged; judged with the same rubric, kept apart from the pool
+    for f in sorted((gold / "judgements").glob("backfill_*.txt")):
+        for line in f.read_text(encoding="utf-8-sig").splitlines():
+            p = line.strip().split("|", 3)
+            if line.startswith("#") or len(p) < 3 or p[2].strip() not in ("0", "1", "2"):
+                continue
+            key = (p[0].strip(), p[1].strip())
+            if key in judged_pairs:
+                continue  # pool judgement wins
+            judged_pairs.add(key)
+            if p[2].strip() != "0":
+                qrels[key[0]][key[1]] = int(p[2].strip())
 
     run = make_retriever(args.retriever)
     run("预热")  # load models / caches outside the timed loop
