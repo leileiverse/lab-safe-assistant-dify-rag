@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import random
 import sys
 from pathlib import Path
@@ -31,6 +32,8 @@ def read_rows(path: Path) -> tuple[list[str], list[dict[str, str]]]:
 
 
 def _fields(value: str | None) -> tuple[str, ...]:
+    if value is None:
+        value = os.getenv("RAG_DOC_FIELDS")
     if value is None:
         return DEFAULT_DOC_FIELDS
     return tuple(item.strip() for item in value.split(",") if item.strip())
