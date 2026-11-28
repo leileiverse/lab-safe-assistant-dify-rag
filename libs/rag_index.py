@@ -38,6 +38,16 @@ DEFAULT_MODEL_NAME = "BAAI/bge-m3"
 DEFAULT_DOC_FIELDS: tuple[str, ...] = ("title", "question", "answer")
 _model: Any = None
 _model_lock = threading.RLock()
+_load_warning_lock = threading.Lock()
+_load_warning_reasons: set[str] = set()
+
+
+def _warn_load_once(reason: str, message: str, *args: object) -> None:
+    with _load_warning_lock:
+        if reason in _load_warning_reasons:
+            return
+        _load_warning_reasons.add(reason)
+    logger.warning(message, *args)
 
 
 def _repo_root() -> Path:
@@ -137,12 +147,18 @@ def _normalise_embeddings(embeddings: Any, expected_count: int) -> np.ndarray:
     return (matrix / norms).astype(np.float32, copy=False)
 
 
-def _encode(model: Any, texts: list[str], batch_size: int) -> np.ndarray:
+def _encode(
+    model: Any,
+    texts: list[str],
+    batch_size: int,
+    *,
+    show_progress_bar: bool = True,
+) -> np.ndarray:
     try:
         encoded = model.encode(
             texts,
             batch_size=batch_size,
-            show_progress_bar=True,
+            show_progress_bar=show_progress_bar,
             normalize_embeddings=True,
             convert_to_numpy=True,
         )
@@ -260,14 +276,14 @@ def load_index(index_dir: Path | str, kb_path: Path | str) -> dict[str, Any] | N
         current_sha = _sha256_file(current_kb)
         expected_count = int(manifest["count"])
         if expected_count != current_count or manifest.get("kb_sha256") != current_sha:
-            logger.warning("RAG index is stale: index=%s kb=%s", directory, current_kb)
+            _warn_load_once("stale", "RAG index is stale: index=%s kb=%s", directory, current_kb)
             return None
         if len(ids) != expected_count or embeddings.ndim != 2 or embeddings.shape[0] != expected_count:
-            logger.warning("RAG index count validation failed: %s", directory)
+            _warn_load_once("count", "RAG index count validation failed: %s", directory)
             return None
         return {"embeddings": np.asarray(embeddings, dtype=np.float32), "ids": [str(item) for item in ids], "manifest": manifest}
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
-        logger.warning("Unable to load RAG index %s: %s", directory, exc)
+        _warn_load_once("load", "Unable to load RAG index %s: %s", directory, exc)
         return None
 
 
@@ -281,7 +297,7 @@ def search(question: str, index: Mapping[str, Any], top_n: int) -> list[tuple[st
     if embeddings.ndim != 2 or embeddings.shape[0] != len(ids):
         raise ValueError("invalid RAG index shape")
     model = get_model()
-    query_embedding = _encode(model, [question], 1)[0]
+    query_embedding = _encode(model, [question], 1, show_progress_bar=False)[0]
     scores = embeddings @ query_embedding
     order = np.argsort(-scores, kind="stable")[:top_n]
     return [(ids[int(position)], float(scores[int(position)])) for position in order]

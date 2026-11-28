@@ -36,7 +36,7 @@ EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "BAAI/bge-m3")
 EMBEDDING_DEVICE = os.getenv("EMBEDDING_DEVICE", "cpu")
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 
-_lock = threading.Lock()
+_lock = threading.RLock()
 _model: Any = None
 _index_states: dict[str, dict[str, Any]] = {}
 

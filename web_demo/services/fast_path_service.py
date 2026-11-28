@@ -5,6 +5,7 @@ from typing import Any
 
 from ..models import Citation
 from ..repositories import get_kb_entries, normalize_search_text
+from .kb_service import current_retriever
 
 
 FAST_PATH_KEYWORDS = [
@@ -357,7 +358,7 @@ def select_fast_path_citations(
     ranked: list[tuple[float, Citation]] = []
     seen_ids: set[str] = set()
 
-    for citation in citations:
+    for retrieval_rank, citation in enumerate(citations):
         row = _lookup_kb_row(citation.kb_id)
         if not row:
             continue
@@ -371,7 +372,14 @@ def select_fast_path_citations(
         if used_history_domains and best_score > 0:
             best_score += 3.0
         if best_score >= 6.0 and citation.kb_id not in seen_ids:
-            ranked.append((citation.score + best_score, citation))
+            if current_retriever() == "hybrid":
+                # Dense scores are cosine values (0..1), unlike legacy scores
+                # (roughly 3..20). Use only a small rank bonus in hybrid mode
+                # so this re-rank does not attach meaning to incompatible scales.
+                retrieval_bonus = 0.1 / (retrieval_rank + 1)
+                ranked.append((best_score + retrieval_bonus, citation))
+            else:
+                ranked.append((citation.score + best_score, citation))
             seen_ids.add(citation.kb_id)
 
     # Fast path may only re-rank the citations returned by the primary

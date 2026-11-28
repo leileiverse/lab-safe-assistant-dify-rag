@@ -31,12 +31,17 @@ from ..repositories import (
     write_csv_row,
     _QUEUE_LOCK,
 )
+from .kb_service import current_retriever
 
 
 def assess_low_confidence(citations: list[Citation]) -> tuple[bool, str]:
     if not citations:
         return True, "no_kb_match"
-    threshold = float(os.getenv("LOW_CONFIDENCE_TOP_SCORE", str(DEFAULT_LOW_CONFIDENCE_TOP_SCORE)))
+    if current_retriever() == "hybrid":
+        # Placeholder dense-score threshold; 待 T-5063 标定。
+        threshold = float(os.getenv("HYBRID_LOW_CONFIDENCE_TOP_SCORE", "0.30"))
+    else:
+        threshold = float(os.getenv("LOW_CONFIDENCE_TOP_SCORE", str(DEFAULT_LOW_CONFIDENCE_TOP_SCORE)))
     if citations[0].score < threshold:
         return True, f"top_score_below_threshold:{citations[0].score}<{threshold}"
     return False, ""
@@ -77,7 +82,11 @@ def assess_out_of_scope(
         return False, "casualty_report_never_out_of_scope"
     if not citations:
         return True, "no_citations"
-    threshold = float(os.getenv("OOS_TOP_SCORE_THRESHOLD", str(DEFAULT_OOS_TOP_SCORE_THRESHOLD)))
+    if current_retriever() == "hybrid":
+        # Placeholder dense-score threshold; 待 T-5063 标定。
+        threshold = float(os.getenv("HYBRID_OOS_TOP_SCORE_THRESHOLD", "0.40"))
+    else:
+        threshold = float(os.getenv("OOS_TOP_SCORE_THRESHOLD", str(DEFAULT_OOS_TOP_SCORE_THRESHOLD)))
     top_score = citations[0].score
     if top_score < threshold:
         return True, f"top_score_below_oos_threshold:{top_score}<{threshold}"

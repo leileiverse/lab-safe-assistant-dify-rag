@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+from contextvars import ContextVar
 from typing import Any
 
 from ..models import Citation
@@ -36,8 +38,21 @@ try:
 except ImportError:  # pragma: no cover
     _EMBEDDING_AVAILABLE = False
 
+try:
+    from libs import rag_index
+
+    _RAG_INDEX_AVAILABLE = True
+except ImportError:  # pragma: no cover
+    rag_index = None  # type: ignore[assignment]
+    _RAG_INDEX_AVAILABLE = False
+
 _EMBEDDING_CACHE_DIR = KB_FILE.parent / ".cache" / "embedding"
 _SEMANTIC_WEIGHT = float(os.getenv("SEMANTIC_WEIGHT", "12.0"))
+_CURRENT_RETRIEVER: ContextVar[str] = ContextVar("labsafe_current_retriever", default="legacy")
+_FALLBACK_WARNING_LOCK = threading.Lock()
+_WARNED_FALLBACK_REASONS: set[str] = set()
+_RAG_INDEX_CACHE_LOCK = threading.Lock()
+_RAG_INDEX_CACHE: dict[str, tuple[int, int, int, dict[str, Any]]] = {}
 _AMBIGUOUS_REFERENT_MARKERS = [
     "这个", "那个", "这瓶", "那瓶", "这桶", "这个柜子", "那个柜子", "这里", "那里", "这种情况",
 ]
@@ -90,18 +105,7 @@ def _filter_entries_by_query_anchor(
 
     anchored = []
     for row in entries:
-        row_text = normalize_search_text(
-            " ".join(
-                [
-                    row.get("title", ""),
-                    row.get("question", ""),
-                    row.get("tags", ""),
-                    row.get("category", ""),
-                    row.get("subcategory", ""),
-                    row.get("hazard_types", ""),
-                ]
-            )
-        )
+        row_text = _row_anchor_text(row)
         if all(
             any(normalize_search_text(term) in row_text for term in terms)
             for terms in required_groups
@@ -110,12 +114,100 @@ def _filter_entries_by_query_anchor(
     return anchored or entries
 
 
-def retrieve_citations(question: str, top_k: int = DEFAULT_TOP_K) -> list[Citation]:
-    entries = _filter_entries_by_query_anchor(question, get_kb_entries())
+def _row_anchor_text(row: dict[str, str]) -> str:
+    return normalize_search_text(
+        " ".join(
+            [
+                row.get("title", ""),
+                row.get("question", ""),
+                row.get("tags", ""),
+                row.get("category", ""),
+                row.get("subcategory", ""),
+                row.get("hazard_types", ""),
+            ]
+        )
+    )
 
-    # ---- 语义检索（可选） ----
+
+def _filter_hybrid_entries_by_query_anchor(
+    question: str, entries: list[dict[str, str]]
+) -> list[dict[str, str]]:
+    """Apply the legacy anchor filter, then prefer specific non-incident anchors.
+
+    The legacy filter intentionally treats an incident marker (for example,
+    ``spill``) as sufficient when the KB has no row containing both the incident
+    and substance. Dense candidates can contain several unrelated incident types,
+    though, so when a specific substance/equipment anchor is present in any
+    vector candidate, keep that narrower subset.
+    """
+
+    anchored = _filter_entries_by_query_anchor(question, entries)
+    q = normalize_search_text(question)
+    active_groups = [
+        (name, terms)
+        for name, terms in _QUERY_ANCHOR_GROUPS
+        if any(normalize_search_text(term) in q for term in terms)
+    ]
+    specific_groups = [terms for name, terms in active_groups if name not in _INCIDENT_ANCHOR_NAMES]
+    if not specific_groups:
+        return anchored
+    specific = [
+        row
+        for row in anchored
+        if all(any(normalize_search_text(term) in _row_anchor_text(row) for term in terms) for terms in specific_groups)
+    ]
+    return specific or anchored
+
+
+def current_retriever() -> str:
+    """Return the retriever selected by the current request context."""
+
+    return _CURRENT_RETRIEVER.get()
+
+
+class _HybridFallback(RuntimeError):
+    def __init__(self, reason: str, detail: object = "") -> None:
+        super().__init__(str(detail))
+        self.reason = reason
+
+
+def _warn_hybrid_fallback(reason: str, detail: object = "") -> None:
+    with _FALLBACK_WARNING_LOCK:
+        if reason in _WARNED_FALLBACK_REASONS:
+            return
+        _WARNED_FALLBACK_REASONS.add(reason)
+    logger.warning("hybrid retriever fallback (%s): %s", reason, detail)
+
+
+def _citation(score: float, row: dict[str, str]) -> Citation:
+    snippet = " ".join(
+        part for part in [row.get("answer", ""), row.get("steps", ""), row.get("forbidden", "")] if part
+    )[:220]
+    return Citation(
+        kb_id=row.get("id", ""),
+        title=row.get("title", ""),
+        source_title=row.get("source_title", ""),
+        source_org=row.get("source_org", ""),
+        source_url=row.get("source_url", ""),
+        risk_level=row.get("risk_level", ""),
+        snippet=snippet,
+        score=round(score, 3),
+        steps=row.get("steps", ""),
+        forbidden=row.get("forbidden", ""),
+        first_aid=row.get("first_aid", ""),
+        emergency=row.get("emergency", ""),
+    )
+
+
+def _legacy_ranked_entries(
+    question: str,
+    entries: list[dict[str, str]],
+    *,
+    include_semantic: bool = True,
+    semantic_top_k: int = DEFAULT_TOP_K,
+) -> list[tuple[float, dict[str, str]]]:
     semantic_scores: dict[str, float] = {}
-    if _EMBEDDING_AVAILABLE and entries:
+    if include_semantic and _EMBEDDING_AVAILABLE and entries:
         try:
             mtime = os.path.getmtime(KB_FILE) if KB_FILE.exists() else 0.0
             texts = [
@@ -140,7 +232,7 @@ def retrieve_citations(question: str, top_k: int = DEFAULT_TOP_K) -> list[Citati
                 texts=texts,
                 cache_dir=_EMBEDDING_CACHE_DIR,
                 kb_file_mtime=mtime,
-                top_k=max(1, top_k) * 3,
+                top_k=max(1, semantic_top_k) * 3,
             )
             if semantic_results:
                 for score, row in semantic_results:
@@ -148,7 +240,6 @@ def retrieve_citations(question: str, top_k: int = DEFAULT_TOP_K) -> list[Citati
         except Exception as exc:
             logger.warning("semantic_search failed, fallback to text search: %s", exc)
 
-    # ---- 文本检索（原有逻辑） ----
     q = normalize_search_text(question)
     q_tokens = extract_tokens(question)
     scored: list[tuple[float, dict[str, str]]] = []
@@ -177,41 +268,118 @@ def retrieve_citations(question: str, top_k: int = DEFAULT_TOP_K) -> list[Citati
                 score += 0.95 + min(len(token), 4) * 0.11
             elif token in all_tokens:
                 score += 0.65 + min(len(token), 4) * 0.08
-
-        # ---- 混合加权：语义分数加成 ----
         sem_score = semantic_scores.get(row.get("id", ""), 0.0)
         if sem_score > 0:
             score += sem_score * _SEMANTIC_WEIGHT
-
         if score > 0:
             scored.append((score, row))
     scored.sort(key=lambda item: item[0], reverse=True)
-    selected = scored[: max(1, top_k)]
-    if not selected:
-        selected = [(0.1, row) for row in get_kb_entries()[: max(1, top_k)]]
+    return scored
 
-    citations: list[Citation] = []
-    for score, row in selected:
-        snippet = " ".join(
-            part for part in [row.get("answer", ""), row.get("steps", ""), row.get("forbidden", "")] if part
-        )[:220]
-        citations.append(
-            Citation(
-                kb_id=row.get("id", ""),
-                title=row.get("title", ""),
-                source_title=row.get("source_title", ""),
-                source_org=row.get("source_org", ""),
-                source_url=row.get("source_url", ""),
-                risk_level=row.get("risk_level", ""),
-                snippet=snippet,
-                score=round(score, 3),
-                steps=row.get("steps", ""),
-                forbidden=row.get("forbidden", ""),
-                first_aid=row.get("first_aid", ""),
-                emergency=row.get("emergency", ""),
-            )
+
+def _retrieve_legacy(question: str, top_k: int) -> list[Citation]:
+    all_entries = get_kb_entries()
+    entries = _filter_entries_by_query_anchor(question, all_entries)
+    selected = _legacy_ranked_entries(question, entries, semantic_top_k=top_k)[: max(1, top_k)]
+    if not selected:
+        selected = [(0.1, row) for row in all_entries[: max(1, top_k)]]
+    return [_citation(score, row) for score, row in selected]
+
+
+def _hybrid_top_n() -> int:
+    try:
+        return max(1, int(os.getenv("RAG_TOP_N", "50")))
+    except (TypeError, ValueError):
+        return 50
+
+
+def _hybrid_ranked_entries(question: str, top_k: int) -> list[tuple[float, dict[str, str]]]:
+    if not _RAG_INDEX_AVAILABLE or rag_index is None:
+        raise _HybridFallback("index_unavailable", "rag_index import failed")
+
+    index_dir = rag_index.default_index_dir()
+    if not index_dir.exists():
+        raise _HybridFallback("index_missing", index_dir)
+    cache_key = str(index_dir.resolve())
+    try:
+        kb_stat = KB_FILE.stat()
+        manifest_stat = (index_dir / "manifest.json").stat()
+        cache_stamp = (kb_stat.st_mtime_ns, kb_stat.st_size, manifest_stat.st_mtime_ns)
+    except OSError as exc:
+        raise _HybridFallback("index_missing", exc) from exc
+    with _RAG_INDEX_CACHE_LOCK:
+        cached = _RAG_INDEX_CACHE.get(cache_key)
+    if cached and cached[:3] == cache_stamp:
+        index = cached[3]
+    else:
+        try:
+            index = rag_index.load_index(index_dir, KB_FILE)
+        except Exception as exc:
+            raise _HybridFallback("index_load_error", exc) from exc
+    if index is None:
+        reason = "index_stale" if (index_dir / "manifest.json").exists() else "index_missing"
+        raise _HybridFallback(reason, index_dir)
+    with _RAG_INDEX_CACHE_LOCK:
+        _RAG_INDEX_CACHE[cache_key] = (*cache_stamp, index)
+
+    try:
+        vector_hits = rag_index.search(question, index, _hybrid_top_n())
+    except Exception as exc:
+        raise _HybridFallback("model_failure", exc) from exc
+
+    entries = get_kb_entries()
+    by_id = {str(row.get("id", "")): row for row in entries}
+    vector_ranked: list[tuple[float, dict[str, str]]] = []
+    for kb_id, raw_score in vector_hits:
+        row = by_id.get(str(kb_id))
+        if row is None:
+            continue
+        score = max(0.0, min(1.0, float(raw_score)))
+        vector_ranked.append((score, row))
+
+    anchored = _filter_hybrid_entries_by_query_anchor(question, [row for _score, row in vector_ranked])
+    allowed_ids = {str(row.get("id", "")) for row in anchored}
+    vector_ranked = [(score, row) for score, row in vector_ranked if str(row.get("id", "")) in allowed_ids]
+
+    try:
+        rrf_k = float(os.getenv("RAG_LEGACY_RRF_K", "0"))
+    except (TypeError, ValueError):
+        rrf_k = 0.0
+    if rrf_k > 0 and vector_ranked:
+        legacy_entries = _filter_entries_by_query_anchor(question, entries)
+        legacy_ranked = _legacy_ranked_entries(question, legacy_entries, include_semantic=False)
+        legacy_positions = {str(row.get("id", "")): rank for rank, (_score, row) in enumerate(legacy_ranked)}
+        vector_positions = {str(row.get("id", "")): rank for rank, (_score, row) in enumerate(vector_ranked)}
+        vector_order = {str(row.get("id", "")): (score, row) for score, row in vector_ranked}
+        fused_ids = sorted(
+            vector_order,
+            key=lambda kb_id: (
+                -(
+                    1.0 / (rrf_k + vector_positions[kb_id] + 1)
+                    + (1.0 / (rrf_k + legacy_positions[kb_id] + 1) if kb_id in legacy_positions else 0.0)
+                ),
+                vector_positions[kb_id],
+                kb_id,
+            ),
         )
-    return citations
+        vector_ranked = [vector_order[kb_id] for kb_id in fused_ids]
+    return vector_ranked[: max(1, top_k)]
+
+
+def retrieve_citations(question: str, top_k: int = DEFAULT_TOP_K) -> list[Citation]:
+    _CURRENT_RETRIEVER.set("legacy")
+    if os.getenv("LABSAFE_RETRIEVER", "legacy").strip().lower() != "hybrid":
+        return _retrieve_legacy(question, top_k)
+    try:
+        selected = _hybrid_ranked_entries(question, top_k)
+    except _HybridFallback as exc:
+        _warn_hybrid_fallback(exc.reason, exc)
+        return _retrieve_legacy(question, top_k)
+    except Exception as exc:  # pragma: no cover - final safety net
+        _warn_hybrid_fallback("exception", exc)
+        return _retrieve_legacy(question, top_k)
+    _CURRENT_RETRIEVER.set("hybrid")
+    return [_citation(score, row) for score, row in selected]
 
 
 def match_rule(question: str) -> dict[str, Any] | None:
