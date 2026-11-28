@@ -168,7 +168,7 @@ def retrieve_citations(question: str, top_k: int = DEFAULT_TOP_K) -> list[Citati
         tag_tokens = row.get("tag_tokens", set())
         body_tokens = row.get("body_tokens", set())
         all_tokens = row.get("all_tokens", set())
-        for token in q_tokens:
+        for token in sorted(q_tokens):
             if token in title_tokens:
                 score += 1.9 + min(len(token), 4) * 0.2
             elif token in tag_tokens:
