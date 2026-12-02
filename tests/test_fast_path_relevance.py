@@ -180,6 +180,14 @@ class FastPathAnswerQualityTests(unittest.TestCase):
         self.assertNotIn("EHS最终审核", answer)
         self.assertIn("杜瓦", answer)
 
+    def test_body_fallback_does_not_shadow_non_fragment_domains(self) -> None:
+        """KB-BLK-9037 的正文里有"甲醛"。若正文参与常规判域，它会被排在前面的
+        "甲醛使用"抢走（摘要被换成甲醛模板）；正文兜底只允许切片条目使用。"""
+        question = "II级A2型BSC可以操作福尔马林或氯仿吗？"
+        answer = build_fast_path_answer(question, [_citation_for("KB-BLK-9037")])
+        self.assertNotIn("致癌风险化学品", answer)
+        self.assertIn("风险评估", answer)
+
     def test_fragment_entry_ppe_question_gets_domain_template(self) -> None:
         """WEB-007-013 是切片条目（"片段13"），answer 从句中开始且 title/tags
         不含领域词。问题强命中"个人防护"域时，正文应参与域判定，摘要走 PPE

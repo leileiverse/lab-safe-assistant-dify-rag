@@ -69,22 +69,36 @@ def _match_domain(question: str, citation: Citation, row: dict[str, str] | None 
     q = normalize_search_text(question)
     title = normalize_search_text(citation.title)
     source = normalize_search_text(citation.source_title)
-    # 条目正文也纳入条目侧判定：切片条目（标题带“片段N”）的 title/tags 常不含领域词，
-    # 而正文有（T-5069 EV-041）；与 _row_matches_domain 的判据保持一致。
-    body = normalize_search_text(" ".join([
-        (row or {}).get("answer", ""),
-        (row or {}).get("steps", ""),
-    ]))
     tags = normalize_search_text(" ".join([
         (row or {}).get("tags", ""),
         (row or {}).get("category", ""),
         (row or {}).get("subcategory", ""),
         (row or {}).get("hazard_types", ""),
     ]))
-    for domain, keywords in FAST_PATH_KEYWORDS:
-        if any(keyword in q for keyword in keywords):
-            if any(keyword in title or keyword in source or keyword in body or keyword in tags for keyword in keywords):
-                return domain
+
+    def match(*, body: str = "") -> str | None:
+        for domain, keywords in FAST_PATH_KEYWORDS:
+            if any(keyword in q for keyword in keywords):
+                if any(
+                    keyword in title or keyword in source or keyword in tags or keyword in body
+                    for keyword in keywords
+                ):
+                    return domain
+        return None
+
+    domain = match()
+    if domain is not None:
+        return domain
+    # 切片条目（标题只有“xxx（片段N）”）的 title/tags 常常不含领域词，正文才有
+    # （T-5069 EV-041 的 WEB-007-013）。只对这类条目退一步用正文判定：全库把正文
+    # 纳入常规判定会改变 34 条本来能判出领域的问句（正文里的“废液/手套/标签”等
+    # 词会让排在前面的域抢先命中），所以正文只做切片条目的兜底。
+    if "片段" in title:
+        body = normalize_search_text(" ".join([
+            (row or {}).get("answer", ""),
+            (row or {}).get("steps", ""),
+        ]))
+        return match(body=body)
     return None
 
 
