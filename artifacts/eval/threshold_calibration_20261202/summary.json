@@ -1,0 +1,13 @@
+{
+  "source": "artifacts\\eval\\retrieval_runs\\20261129_final_reviewed_answer400_seq256_anchor_none_rrf0\\per_query.csv",
+  "n": {
+    "A": 50,
+    "B": 143,
+    "C": 20
+  },
+  "both_ok_thresholds": [],
+  "overlap": {
+    "ab_min": 0.533,
+    "c_max": 0.626
+  }
+}

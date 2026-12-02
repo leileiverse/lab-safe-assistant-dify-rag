@@ -38,8 +38,8 @@ def assess_low_confidence(citations: list[Citation]) -> tuple[bool, str]:
     if not citations:
         return True, "no_kb_match"
     if current_retriever() == "hybrid":
-        # Placeholder dense-score threshold; 待 T-5063 标定。
-        threshold = float(os.getenv("HYBRID_LOW_CONFIDENCE_TOP_SCORE", "0.30"))
+        # T-5063 标定值（2026-12-02 负责人拍板，见 docs/eval/检索阈值标定_20261202.md）。
+        threshold = float(os.getenv("HYBRID_LOW_CONFIDENCE_TOP_SCORE", "0.60"))
     else:
         threshold = float(os.getenv("LOW_CONFIDENCE_TOP_SCORE", str(DEFAULT_LOW_CONFIDENCE_TOP_SCORE)))
     if citations[0].score < threshold:
@@ -83,8 +83,9 @@ def assess_out_of_scope(
     if not citations:
         return True, "no_citations"
     if current_retriever() == "hybrid":
-        # Placeholder dense-score threshold; 待 T-5063 标定。
-        threshold = float(os.getenv("HYBRID_OOS_TOP_SCORE_THRESHOLD", "0.40"))
+        # T-5063 标定值（2026-12-02 负责人拍板）：保误拒 ≤2%（实际 0.52%），
+        # C 组拒答覆盖让位给"误拒不误答"原则，见 docs/eval/检索阈值标定_20261202.md。
+        threshold = float(os.getenv("HYBRID_OOS_TOP_SCORE_THRESHOLD", "0.55"))
     else:
         threshold = float(os.getenv("OOS_TOP_SCORE_THRESHOLD", str(DEFAULT_OOS_TOP_SCORE_THRESHOLD)))
     top_score = citations[0].score
