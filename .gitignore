@@ -10,6 +10,12 @@ scripts/labsafe_failover_watchdog.py
 # Dify 账户/凭证备份（含管理员邮箱 + 口令哈希 + salt，绝不入库）
 artifacts/dify_account_backup/
 
+# 服务器关停归档（含服务器公网 IP、Postgres 全库导出、root crontab 原件，绝不入库）
+artifacts/server_shutdown_*/
+
+# 本地插件缓存
+.video_agent/
+
 # Python
 __pycache__/
 *.py[cod]
