@@ -69,6 +69,12 @@ def _match_domain(question: str, citation: Citation, row: dict[str, str] | None 
     q = normalize_search_text(question)
     title = normalize_search_text(citation.title)
     source = normalize_search_text(citation.source_title)
+    # 条目正文也纳入条目侧判定：切片条目（标题带“片段N”）的 title/tags 常不含领域词，
+    # 而正文有（T-5069 EV-041）；与 _row_matches_domain 的判据保持一致。
+    body = normalize_search_text(" ".join([
+        (row or {}).get("answer", ""),
+        (row or {}).get("steps", ""),
+    ]))
     tags = normalize_search_text(" ".join([
         (row or {}).get("tags", ""),
         (row or {}).get("category", ""),
@@ -77,7 +83,7 @@ def _match_domain(question: str, citation: Citation, row: dict[str, str] | None 
     ]))
     for domain, keywords in FAST_PATH_KEYWORDS:
         if any(keyword in q for keyword in keywords):
-            if any(keyword in title or keyword in source or keyword in tags for keyword in keywords):
+            if any(keyword in title or keyword in source or keyword in body or keyword in tags for keyword in keywords):
                 return domain
     return None
 
@@ -311,6 +317,13 @@ def _contains_any(items: list[str], keywords: list[str]) -> bool:
     return any(normalize_search_text(keyword) in haystack for keyword in keywords)
 
 
+def _is_liquid_nitrogen_question(question: str) -> bool:
+    """液氮低温域的关键词里含"低温/冷冻"，会连同低温冰箱等条目一起命中；
+    领域模板只对真正的液氮/杜瓦场景生效，避免把液氮步骤套到别的低温设备上。"""
+    q = normalize_search_text(question)
+    return any(token in q for token in ["液氮", "液氦", "杜瓦", "-196", "冷阱"])
+
+
 def should_use_fast_path(
     *,
     question: str,
@@ -439,6 +452,12 @@ def build_fast_path_answer(question: str, citations: list[Citation]) -> str:
         summary = "实验室停电时要先控风险源，再保人员与关键设备安全，重点是关闭加热设备、气源并确认通风与应急照明状态。"
     elif domain == "马弗炉" and not any(token in summary for token in ["坩埚", "预干燥", "开门"]):
         summary = "马弗炉属于高温高风险设备，样品类型、坩埚材质、隔热手套和安全开门温度都必须符合要求。"
+    elif (
+        domain == "液氮低温"
+        and _is_liquid_nitrogen_question(question)
+        and not any(token in summary for token in ["冻伤", "窒息", "杜瓦"])
+    ):
+        summary = "液氮温度约 -196°C，首要风险是冻伤和窒息；必须在通风良好处使用专用杜瓦瓶并保持泄压，容器不得密闭。"
     elif domain == "个人防护" and not any(token in summary for token in ["PPE", "封闭鞋"]):
         summary = "化学实验的基础 PPE 通常包括护目镜、实验服、合适手套和封闭鞋，必要时再升级面罩、围裙或呼吸防护。"
 
@@ -587,6 +606,17 @@ def build_fast_path_answer(question: str, citations: list[Citation]) -> str:
             "先按实验内容确认 PPE：护目镜、实验服、合适手套是化学实验基础配置",
             "脚部穿封闭鞋，避免凉鞋、拖鞋、露趾鞋或高跟鞋进入实验区",
             "遇强腐蚀、飞溅、粉尘或挥发性风险时，再按 SOP 升级面罩、围裙或呼吸防护",
+        ]
+
+    # 液氮场景一律使用经审阅的领域步骤，不直接采信条目 steps（T-5069）：
+    # hybrid 的 KB-CORNELL-11029 步骤整段是实验室退役清单（联系EHS/退役计划/
+    # 分类处置）；legacy 的 KB-MSDS-2014 步骤虽切题但缺容器要求（杜瓦/泄压）。
+    # 与 甲醛/二氯甲烷 的强制模板同一策略。
+    if domain == "液氮低温" and _is_liquid_nitrogen_question(question):
+        steps = [
+            "佩戴防低温手套和面罩，皮肤不直接接触液氮或未保温的低温表面",
+            "缓慢转移，露天容器倾倒口保持在胸部以下，杜瓦瓶和敞口容器不得密闭",
+            "在通风良好处使用，警惕冷凝氧富集；冻伤用不超过 40°C 温水复温并就医",
         ]
 
     if "防火柜" in q:
@@ -912,6 +942,16 @@ def build_fast_path_answer(question: str, citations: list[Citation]) -> str:
             "高温时正对炉口猛开门或徒手取放坩埚",
             "把马弗炉放在可燃台面附近或排风不良处长期运行",
         ]
+    elif (
+        domain == "液氮低温"
+        and _is_liquid_nitrogen_question(question)
+        and not _contains_any(forbidden, ["徒手", "密闭容器", "通风"])
+    ):
+        forbidden = [
+            "用密闭容器或普通保温杯储存液氮，替代专用杜瓦瓶",
+            "徒手接触液氮或未保温的低温管路、容器",
+            "在小密闭空间大量使用液氮而不监测氧浓度",
+        ]
 
     forbidden_lines = [
         f"- 禁止{item}" if not item.startswith("禁止") else f"- {item}"
@@ -922,9 +962,10 @@ def build_fast_path_answer(question: str, citations: list[Citation]) -> str:
     if emergency:
         emergency_block = "\n\n应急提醒:\n" + "\n".join(f"- {item}" for item in emergency[:2])
 
+    summary_punctuated = summary if summary.endswith(("。", "!", "！", "?", "？", ";", "；")) else f"{summary}。"
     return (
         "结论:\n"
-        f"{summary}。\n\n"
+        f"{summary_punctuated}\n\n"
         "步骤:\n"
         + "\n".join(f"{idx}. {item}" for idx, item in enumerate(steps[:3], start=1))
         + "\n\n禁止事项:\n"

@@ -3,9 +3,32 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-from web_demo.services.fast_path_service import select_fast_path_citations
+from web_demo.services.fast_path_service import build_fast_path_answer, select_fast_path_citations
 from web_demo.services import kb_service
 from web_demo.services.kb_service import retrieve_citations
+from web_demo.models import Citation
+from web_demo.repositories import get_kb_entries
+
+
+def _citation_for(kb_id: str) -> Citation:
+    """按 KB 行直接构造引用。
+
+    这两个回归用例的目标条目在 legacy / hybrid 下的排名不同（EV-012 的 top1
+    在 legacy 是 KB-MSDS-2014、hybrid 是 KB-CORNELL-11029；EV-041 的 WEB-007-013
+    只在 hybrid 进 top1）。依赖 retrieve_citations 会让断言随检索器漂移或整条被
+    skip，所以这里直接按行构造引用。
+    """
+    for row in get_kb_entries():
+        if row.get("id", "").strip() == kb_id:
+            return Citation(
+                kb_id=kb_id,
+                title=row.get("title", "").strip(),
+                source_title=row.get("source_title", "").strip(),
+                source_org=row.get("source_org", "").strip(),
+                source_url=row.get("source_url", "").strip(),
+                risk_level=row.get("risk_level", "").strip(),
+            )
+    raise AssertionError(f"{kb_id} missing from knowledge base")
 
 
 class FastPathRelevanceTests(unittest.TestCase):
@@ -128,6 +151,46 @@ class FastPathRelevanceTests(unittest.TestCase):
             any(term in retrieved[0].title for term in ["液氮", "低温", "杜瓦"]),
             retrieved[0].title,
         )
+
+
+class FastPathAnswerQualityTests(unittest.TestCase):
+    """T-5069：fast-path / kb-complete 共用 build_fast_path_answer，两条车道的
+    回答质量缺陷都在这里锁行为。"""
+
+    def test_liquid_nitrogen_retirement_steps_are_dropped(self) -> None:
+        """KB-CORNELL-11029 的 steps 字段混入了实验室退役清单（联系EHS/退役
+        计划/分类处置），与"使用液氮注意什么"答非所问。步骤段必须走领域兜底。"""
+        question = "使用液氮时需要注意什么安全事项？"
+        retrieved = retrieve_citations(question, top_k=4)
+        self.assertTrue(retrieved)
+        answer = build_fast_path_answer(question, retrieved)
+        steps_section = answer.split("步骤:")[1].split("禁止事项")[0]
+        self.assertNotIn("退役", answer)
+        self.assertNotIn("EHS最终审核", answer)
+        self.assertIn("液氮", steps_section)
+        self.assertIn("杜瓦", steps_section)
+
+    def test_retirement_checklist_row_cannot_leak_into_answer(self) -> None:
+        """直接以 KB-CORNELL-11029（hybrid 下 EV-012 的 top1）为引用，锁定
+        退役清单不会随检索器变化漏回回答；legacy 下该条目不进 top1，上面的
+        retrieve_citations 用例覆盖不到它。"""
+        question = "使用液氮时需要注意什么安全事项？"
+        answer = build_fast_path_answer(question, [_citation_for("KB-CORNELL-11029")])
+        self.assertNotIn("退役", answer)
+        self.assertNotIn("EHS最终审核", answer)
+        self.assertIn("杜瓦", answer)
+
+    def test_fragment_entry_ppe_question_gets_domain_template(self) -> None:
+        """WEB-007-013 是切片条目（"片段13"），answer 从句中开始且 title/tags
+        不含领域词。问题强命中"个人防护"域时，正文应参与域判定，摘要走 PPE
+        兜底模板而不是输出断句。"""
+        question = "进入化学实验室必须佩戴哪些个人防护装备？"
+        answer = build_fast_path_answer(question, [_citation_for("WEB-007-013")])
+        conclusion = answer.split("步骤:")[0]
+        self.assertIn("PPE", conclusion)
+        self.assertFalse(conclusion.strip().startswith("结论:\n具，"), "summary starts mid-word")
+        # 兜底模板自带句号，模板不得再加一个（双句号回归）。
+        self.assertNotIn("。。", answer)
 
 
 if __name__ == "__main__":
