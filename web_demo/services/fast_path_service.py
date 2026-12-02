@@ -469,6 +469,12 @@ def build_fast_path_answer(question: str, citations: list[Citation]) -> str:
     elif (
         domain == "液氮低温"
         and _is_liquid_nitrogen_question(question)
+        and any(token in q for token in ["盖紧", "盖子", "密封", "密闭"])
+    ):
+        summary = "液氮会持续汽化，容器不能密闭：必须使用带泄压口或排气孔的杜瓦瓶和盖子，盖紧会使压力升高并导致破裂或喷溅。"
+    elif (
+        domain == "液氮低温"
+        and _is_liquid_nitrogen_question(question)
         and not any(token in summary for token in ["冻伤", "窒息", "杜瓦"])
     ):
         summary = "液氮温度约 -196°C，首要风险是冻伤和窒息；必须在通风良好处使用专用杜瓦瓶并保持泄压，容器不得密闭。"
@@ -765,7 +771,9 @@ def build_fast_path_answer(question: str, citations: list[Citation]) -> str:
             "标签模糊仍继续使用",
             "把补标工作拖到化学品快用完才处理",
         ]
-    elif any(token in q for token in ["标签模糊", "还能继续用吗", "还能不能继续用"]):
+    # "还能继续用吗" 是通用说法（"手套破了还能继续用吗"），不能单独触发标签模板；
+    # 只有问句确实在问标签/化学品身份时才走这条（T-5069 新题集 NEW-24）。
+    elif "标签" in q and any(token in q for token in ["模糊", "还能继续用吗", "还能不能继续用"]):
         summary = "标签模糊的化学品原则上不能继续使用，必须先确认身份并补标；在未确认前应按不明化学品保守处理。"
         steps = [
             "立即暂停使用，先根据台账、配制记录或同批次容器确认化学品身份",

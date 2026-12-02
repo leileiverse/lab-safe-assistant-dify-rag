@@ -180,6 +180,26 @@ class FastPathAnswerQualityTests(unittest.TestCase):
         self.assertNotIn("EHS最终审核", answer)
         self.assertIn("杜瓦", answer)
 
+    def test_generic_can_i_still_use_question_does_not_trigger_label_template(self) -> None:
+        """NEW-24："手套破了还能继续用吗" 曾无条件命中标签模板，结论变成
+        "标签模糊的化学品…"。通用问法不得单独触发标签模板。"""
+        question = "手套破了还能继续用吗？"
+        answer = build_fast_path_answer(question, [_citation_for("KB-BLK-9633010095")])
+        self.assertNotIn("标签模糊", answer)
+
+    def test_label_question_still_gets_label_template(self) -> None:
+        question = "标签模糊的化学品还能继续用吗？"
+        answer = build_fast_path_answer(question, [_citation_for("KB-BLK-9633010095")])
+        self.assertIn("标签模糊", answer)
+
+    def test_dewar_lid_question_answers_cannot_seal(self) -> None:
+        """NEW-04："杜瓦瓶用完可以盖紧盖子吗" 原结论讲高真空坍塌，没有正面回答
+        能不能盖紧；液氮域遇到"盖紧/密闭"类问句应直接给出不可密闭的结论。"""
+        question = "杜瓦瓶用完可以盖紧盖子吗？"
+        answer = build_fast_path_answer(question, [_citation_for("KB-EQUIP-10422")])
+        self.assertIn("不能密闭", answer.split("步骤:")[0])
+        self.assertIn("泄压", answer)
+
     def test_body_fallback_does_not_shadow_non_fragment_domains(self) -> None:
         """KB-BLK-9037 的正文里有"甲醛"。若正文参与常规判域，它会被排在前面的
         "甲醛使用"抢走（摘要被换成甲醛模板）；正文兜底只允许切片条目使用。"""
