@@ -338,6 +338,16 @@ def _is_liquid_nitrogen_question(question: str) -> bool:
     return any(token in q for token in ["液氮", "液氦", "杜瓦", "-196", "冷阱"])
 
 
+def _is_waste_disposal_question(question: str) -> bool:
+    """问的是废液/废弃物处置时，"甲醛使用"这类使用防护模板不能盖掉条目里的
+    处置要求（T-5069 新题集 NEW-20：甲醛废液怎么倒被套成暴露防护模板）。"""
+    q = normalize_search_text(question)
+    return any(
+        token in q
+        for token in ["废液", "废液桶", "废弃", "危废", "处置", "排放", "倒掉", "倒进", "回收"]
+    )
+
+
 def should_use_fast_path(
     *,
     question: str,
@@ -454,7 +464,11 @@ def build_fast_path_answer(question: str, citations: list[Citation]) -> str:
     if not summary:
         summary = "请按实验室基础安全要求完成个人防护、环境核对并遵循书面 SOP。"
 
-    if domain == "甲醛使用" and not any(token in summary for token in ["致癌", "孕", "生殖"]):
+    if (
+        domain == "甲醛使用"
+        and not _is_waste_disposal_question(question)
+        and not any(token in summary for token in ["致癌", "孕", "生殖"])
+    ):
         summary = "甲醛具有刺激性并被列为致癌风险化学品，必须尽量降低吸入和皮肤暴露，孕期或计划怀孕人员应避免接触。"
     elif domain == "二氯甲烷" and not any(token in summary.lower() for token in ["iarc", "2a", "卤代"]):
         summary = "二氯甲烷挥发性强，通常按卤代有机溶剂管理，存在致癌风险，必须在通风柜内操作并严格控暴露。"
@@ -494,7 +508,7 @@ def build_fast_path_answer(question: str, citations: list[Citation]) -> str:
                 "按危险特性分类放入对应试剂柜或防火柜",
                 "保持远离热源、火源和不相容化学品",
             ]
-        elif domain == "甲醛使用":
+        elif domain == "甲醛使用" and not _is_waste_disposal_question(question):
             steps = [
                 "全程在通风柜内操作，确认前窗高度、风速报警和容器密闭状态正常",
                 "佩戴护目镜、实验服和合适防化手套，避免吸入蒸气和皮肤接触",
@@ -585,7 +599,7 @@ def build_fast_path_answer(question: str, citations: list[Citation]) -> str:
                 "如现场条件与常规流程不一致，先暂停并询问老师或安全员",
             ]
 
-    if domain == "甲醛使用":
+    if domain == "甲醛使用" and not _is_waste_disposal_question(question):
         steps = [
             "全程在通风柜内操作，确认前窗高度、风速报警和容器密闭状态正常",
             "佩戴护目镜、实验服和合适防化手套，避免吸入蒸气和皮肤接触",
@@ -928,7 +942,7 @@ def build_fast_path_answer(question: str, citations: list[Citation]) -> str:
                 "未确认兼容性前混放、混用或随意处置化学品/废弃物",
             ]
 
-    if domain == "甲醛使用":
+    if domain == "甲醛使用" and not _is_waste_disposal_question(question):
         forbidden = [
             "在通风柜外长时间开盖、转移或配制甲醛溶液",
             "忽视甲醛致癌/致敏风险而仅按普通刺激性试剂处理",

@@ -200,6 +200,24 @@ class FastPathAnswerQualityTests(unittest.TestCase):
         self.assertIn("不能密闭", answer.split("步骤:")[0])
         self.assertIn("泄压", answer)
 
+    def test_formaldehyde_waste_question_keeps_waste_disposal_answer(self) -> None:
+        """NEW-20："甲醛废液怎么倒" 曾命中"甲醛使用"使用防护模板（孕期/通风柜），
+        盖掉条目里的废液处置要求；废液类问句不应套用使用防护模板。"""
+        question = "甲醛废液怎么倒？"
+        answer = build_fast_path_answer(question, [_citation_for("KB-MANUAL-0002")])
+        conclusion = answer.split("步骤:")[0]
+        self.assertIn("单独收集", conclusion)
+        self.assertNotIn("孕期", conclusion)
+
+    def test_autoclave_scope_entry_answers_with_its_own_content(self) -> None:
+        """NEW-15：新增的 KB-MANUAL-0001 命中后，结论应来自该条目（可灭菌范围），
+        不能被其它域的模板覆盖。"""
+        question = "高压灭菌锅可以灭菌哪些废物？"
+        answer = build_fast_path_answer(question, [_citation_for("KB-MANUAL-0001")])
+        conclusion = answer.split("步骤:")[0]
+        self.assertIn("感染性生物废物", conclusion)
+        self.assertIn("121", conclusion)
+
     def test_body_fallback_does_not_shadow_non_fragment_domains(self) -> None:
         """KB-BLK-9037 的正文里有"甲醛"。若正文参与常规判域，它会被排在前面的
         "甲醛使用"抢走（摘要被换成甲醛模板）；正文兜底只允许切片条目使用。"""

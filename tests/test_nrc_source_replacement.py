@@ -44,8 +44,9 @@ def test_sewer_disposal_replacement_names_appendix_b_table_3():
     assert "审批信息" not in row["answer"]
 
 
-def test_current_unique_source_title_count_is_1274():
+def test_current_unique_source_title_count_is_1275():
     # 1276 -> 1274 on 2026-11-28: T-5067 removed 91 empty-shell rows; two sources were entirely shells.
+    # 1274 -> 1275 on 2026-12-02: T-5069 added KB-MANUAL-0003 (OSHA 1910.132), a new source title.
     rows, _ = load_target_rows()
 
-    assert len({row["source_title"] for row in rows}) == 1274
+    assert len({row["source_title"] for row in rows}) == 1275
