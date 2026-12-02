@@ -1,8 +1,8 @@
 # AGENTS.md — 基于 Dify 的实验室安全小助手
 
-> **Version 1.1.0**（V1.0.0 正文保留；变更见文末第 7 节）  
+> **Version 1.2.0**（V1.0.0 正文保留；变更见文末第 7、8 节）  
 > 面向 AI 代理与协作者  
-> 2026-07-01 初版 · 2026-12-02 追加 V1.1
+> 2026-07-01 初版 · 2026-12-02 追加 V1.1 / V1.2
 
 ---
 
@@ -135,3 +135,16 @@ eval_set_v2_50.csv, requirements.txt, AUDIT_GUIDE.md, DATA_COLLECTION_SPEC.md, D
 - **默认检索器**：部署配置默认 `LABSAFE_RETRIEVER=hybrid`（2026-12-02 负责人拍板）；`web_demo/services/kb_service.py::current_retriever()` 的代码级 fallback 仍为 `legacy`，供无索引环境（部分测试、CI）回退。hybrid 分数是 bge-m3 余弦（0~1），超范围阈值 0.55、低置信度阈值 0.60 **仅 hybrid 生效**；legacy 的 8.0 / 3.5 不变。重标定必须走 T-5063 流程：可复跑脚本 `scripts/calibrate_thresholds.py` + 标定报告 + 负责人拍板。
 - **已知瑕疵**：fast-path 车道从引用条目抽句的生成模板在个别题上偏题/断句（T-5064 并排对比 EV-012 液氮、EV-041 PPE），与检索器无关，未编号后续单待修；对外演示抽题时避开这两题或先修复。
 - **测试注意**：pytest 默认走 legacy 路径；涉及 hybrid 的测试显式设 env。伤亡扫描在 hybrid 下复测用 `LABSAFE_RETRIEVER=hybrid py -3.14 -I scripts/scan_casualty_refusals.py`（需 `.cache/rag_index` 索引在位，manifest 记录 kb_sha256）。
+
+---
+
+## 8. V1.2 变更（2026-12-02，T-5069 追加）
+
+- **fast-path 生成瑕疵已修**（撤销第 7 节"已知瑕疵"条中"未编号后续单待修"的状态；详情 `docs/eval/fast-path生成修复_T5069_20261202.md`）：`fast-path` 与 `kb-complete` 共用的 `build_fast_path_answer` 不再直接采信 top1 条目的 `steps`：
+  - 液氮场景强制走经审阅的领域模板（结论/步骤/禁止事项）。起因是 hybrid 的 `KB-CORNELL-11029` 步骤整段是实验室退役清单，legacy 的 `KB-MSDS-2014` 步骤切题但缺杜瓦/泄压要求（EV-012 偏题）。
+  - 模板受 `_is_liquid_nitrogen_question()` 闸门约束：`液氮低温` 域关键词含"低温/冷冻"，低温冰箱、冷库类问句不得套用液氮步骤。
+  - `_match_domain` 只对**切片条目**（标题为"xxx（片段N）"、正文从句中开始，如 `WEB-007-013`）用 `answer+steps` 正文兜底判域，不再输出"具，…"断句（EV-041）。正文不参与其余条目的常规判域：实测那样会改动全库 34 条本可判出领域的问句（正文的"废液/手套/标签"等词让排在前面的域抢先命中）。
+  - 摘要末尾标点判重，修掉"呼吸防护。。"双句号。
+- **测试写法**：`tests/test_fast_path_relevance.py` 里针对特定条目的用例改用 `_citation_for(kb_id)` 直接按 KB 行构造引用。原因：`KB-CORNELL-11029`、`WEB-007-013` 只在 hybrid 下进 top1，依赖 `retrieve_citations` 会让断言在默认 legacy 下打空或被 `skipTest`。
+- **影响面与复测**：全库 2918 条问句 + 50 题评测集的新旧 `_match_domain` 对比 **0 处变化**；端到端 50 题 `/api/chat` 两轮（legacy / hybrid）**50/50 成功**，决策分布 19/24/4/3 与 18/25/4/3 与 T-5064 那次逐项一致。`safety_rules.yaml` 与规则匹配未改，全库 `match_rule` 快照不变。复测前置：本机 HF 不可达，建索引与跑 hybrid 都要 `HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1`（复用本地 bge-m3 快照），两轮之间删 `.cache/response_cache.json`（回答缓存按 question 做 key，不区分检索器）。
+
