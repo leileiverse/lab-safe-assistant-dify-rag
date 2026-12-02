@@ -147,4 +147,5 @@ eval_set_v2_50.csv, requirements.txt, AUDIT_GUIDE.md, DATA_COLLECTION_SPEC.md, D
   - 摘要末尾标点判重，修掉"呼吸防护。。"双句号。
 - **测试写法**：`tests/test_fast_path_relevance.py` 里针对特定条目的用例改用 `_citation_for(kb_id)` 直接按 KB 行构造引用。原因：`KB-CORNELL-11029`、`WEB-007-013` 只在 hybrid 下进 top1，依赖 `retrieve_citations` 会让断言在默认 legacy 下打空或被 `skipTest`。
 - **影响面与复测**：全库 2918 条问句 + 50 题评测集的新旧 `_match_domain` 对比 **0 处变化**；端到端 50 题 `/api/chat` 两轮（legacy / hybrid）**50/50 成功**，决策分布 19/24/4/3 与 18/25/4/3 与 T-5064 那次逐项一致。`safety_rules.yaml` 与规则匹配未改，全库 `match_rule` 快照不变。复测前置：本机 HF 不可达，建索引与跑 hybrid 都要 `HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1`（复用本地 bge-m3 快照），两轮之间删 `.cache/response_cache.json`（回答缓存按 question 做 key，不区分检索器）。
+- **换题复测与补充修复（`371af6e`）**：另造 27 题（`artifacts/eval/t5069_newset_20261202/`，不在评测集、也不是 KB 自带问句）确认液氮/PPE 的修复是通用行为；同轮修掉两处模板缺陷——`还能继续用吗` 不再无条件触发标签模板（须问句含"标签"），液氮域"盖紧/盖子/密封/密闭"问句直接给"容器不能密闭"结论。**仍未修**：legacy 召回偏题 6 题 + 误拒 1 题（legacy 只作无索引兜底，不对外）、片段条目半句（30 条里 6 条，数据侧切片边界）、hybrid 少量相邻条目（NEW-15/20/24，检索粒度与 KB 覆盖）。
 
