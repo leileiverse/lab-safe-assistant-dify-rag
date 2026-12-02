@@ -2,21 +2,19 @@
 
 本仓库位于 `D:\newwork\Security\lab-safe-assistant-dify-rag`，是从原项目（GitHub `leileiverse/lab-safety-assistant`，已于 2026-08-03 归档）抽离出的**第一个项目**，只保留“基于 Dify 搭建 RAG 增强的大语言模型实验室安全小助手系统”所需的最小代码与材料。
 
-## 0. 2026-08-01 当前快照
+## 0. 2026-12-02 当前快照
 
-- GitHub 仓库：<https://github.com/leilehuimieba/lab-safe-assistant-dify-rag>
-- 当前建议文档入口：`docs/README.md`
-- 主知识库：3009 条结构化知识片段、29 列统一字段，来源覆盖 717 个独立机构、1276 份权威文献与规范。
-- 远程演示服务：FastAPI `8088`；Dify Docker 1.13.0 上游 `8080`。代码默认的本地 Dify API 端口仍为 `8081`。
-- 2026-07-28 已部署 7 月 25 日后的高风险修复，并对泄漏人员不适、爆炸伤人、触电三类应急输入完成线上回归；2026-07-31 已完成 NRC `ML20147A696` 失效旧直链替换收口。
-- 登录页使用受服务端保护的 `/api/auth/check` 校验密码；恢复浏览器会话时也会重新向服务端验证。公开的 `/health` 仅供监测，不能作为登录验证接口。问答、检索、元信息、统计等数据接口均要求正确的 `x-password`。
-- Dify SSE 经 2 次预热后完成 50 题正式实测：50/50 成功，首事件平均 **1.246 s**、P95 **2.136 s**、最大 **2.487 s**；**Dify 完整流** P95 仍为 **6.506 s**，两项不得混用。原始 CSV 与报告见 `artifacts/performance/dify_sse_20260728_50.csv`、`docs/eval/dify_sse_performance_20260728.md`。
-- 为实现用户侧**完整回答** P95 <3s，`/api/chat` 默认切换为 `LABSAFE_RESPONSE_MODE=local_complete`：基于本地结构化 KB、既有快速通道或终端安全规则返回完整最终 JSON，不等待 Dify token 流结束。2026-08-01 部署服务实测（2 次预热后 50 题）：HTTP 200 和完整最终回答均为 **50/50**，完整 HTTP 回答 P95 **178.8 ms**、最大 **185.6 ms**。证据与可复测脚本：`artifacts/performance/app_complete_response_20260801_50.csv`、`artifacts/performance/app_complete_response_20260801_50.md`、`scripts/measure_complete_response_performance.py`。此结果**不等于 Dify 完整流 <3s**。
-- 本轮 PDF 来源已完成当前口径收口：原 40 个缺口已恢复 **39** 个本地证据副本；NRC `ML20147A696` 旧直链在当前网络下不可达且无可复现原件，因此不再作为当前 KB 的 `source_url`，涉及的 3 条放射安全知识（`KB-RECO-0090`、`KB-RECO-0099`、`KB-RECO-0189`）已改由 eCFR 10 CFR Part 20 与 Federal Register/govinfo 关于 RG 8.20 的公开权威来源支撑；当前覆盖报告为 `docs/eval/source_backup_coverage_20260731.md`，PDF 来源为 **150/150** 均有本地 PDF 证据副本，不以相似文件冒充旧 NRC 原件。
-- 25 个历史网络错误已全部形成分层二次证据：15 个保存了可校验的 Wayback 内容副本，另 10 个保留官方域名索引或现行官方替代页；这些证据不改变原始直连 `network_error` 状态。
-- `7×24` 监测自 2026-07-01 起按真实日期累积；完整三个月证据最早在 2026-10-01 形成，不倒填。
+- GitHub 仓库：<https://github.com/leileiverse/lab-safe-assistant-dify-rag>（`leilehuimieba` 旧地址重定向至此）
+- 当前建议文档入口：`docs/README.md`；云端 AI 接手先读 `docs/AI状态快照_20261202.md`
+- 主知识库：**2918** 条结构化知识片段（2026-08 口径的 3009 条经质检删除 91 条空壳条目后收口，更精而非更少；29 列结构不变），来源覆盖 715 个独立来源网址、1274 个唯一来源标题、218 个独立机构。
+- 回答链路：`LABSAFE_RESPONSE_MODE=local_complete` 自 2026-08-01 起为默认；**默认检索器自 2026-12-02 起为 `LABSAFE_RETRIEVER=hybrid`**（本机 bge-m3 稠密 + 现有打分混合，索引 `.cache/rag_index`；留出集 Hit@4 **0.944**、EXT 英文来源 **0.833**、A 组 **1.000**、50 题批测 P95 114ms；`legacy` 可用环境变量回退）。hybrid 专用阈值：超范围 0.55、低置信度 0.60（2026-12-02 负责人拍板）。证据：`docs/eval/检索轻量路线对照_20261128.md`、`docs/eval/检索参数选优_20261129.md`、`docs/eval/检索阈值标定_20261202.md`、`docs/eval/检索改造端到端回归_20261202.md`。
+- Dify 上游：云服务器自 **2026-11-07** 起停机（`docker compose stop`，数据未删除；恢复步骤在本地 `artifacts/server_shutdown_20261107/README-恢复说明.md`，不入公共仓库）。`LABSAFE_RESPONSE_MODE=dify` 代码开关保留可用，切换与回退步骤见 `docs/ops/Dify停用与检索服务切换说明_20261202.md`。代码默认的本地 Dify API 端口仍为 `8081`。
+- 性能历史口径（不回填、不混用）：2026-08-01 legacy 链路部署实测完整回答 P95 **178.8 ms**；2026-07-28 Dify SSE 首事件 P95 **2.136 s**、完整流 P95 **6.506 s**；2026-12-02 hybrid 本机 50 题批测 P95 **114 ms**（首题含模型冷加载单点）。
+- 2026-07-28 已部署高风险修复并完成三类应急输入线上回归；2026-07-31 完成 NRC `ML20147A696` 失效旧直链替换收口；PDF 来源 **150/150** 均有本地证据副本（`docs/eval/source_backup_coverage_20260803.md`）。
+- 登录页使用受服务端保护的 `/api/auth/check` 校验密码；问答、检索、元信息、统计等数据接口均要求正确的 `x-password`。公开的 `/health` 仅供监测，不能作为登录验证接口。
+- `7×24` 监测自 2026-07-01 起按真实日期累积，完整三个月证据已于 2026-10-01 形成，不倒填。
 - 结题报告、签字页、财务明细和含个人联系方式的送审稿只保存在本地忽略目录 `docs/conclusion_private/`，不进入 GitHub。
-- 当前仍需负责人/学院闭环：独立专家签字复核、真实财务数据、线下签章，以及三个月完整试运行周期。
+- 当前仍需负责人/学院闭环：独立专家签字复核、真实财务数据、线下签章。
 
 ## 0.1 Claude/后续维护接手提示
 

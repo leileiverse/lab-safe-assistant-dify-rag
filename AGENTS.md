@@ -1,8 +1,8 @@
 # AGENTS.md — 基于 Dify 的实验室安全小助手
 
-> **Version 1.0.0**  
+> **Version 1.1.0**（V1.0.0 正文保留；变更见文末第 7 节）  
 > 面向 AI 代理与协作者  
-> 2026-07-01
+> 2026-07-01 初版 · 2026-12-02 追加 V1.1
 
 ---
 
@@ -126,3 +126,12 @@ eval_set_v2_50.csv, requirements.txt, AUDIT_GUIDE.md, DATA_COLLECTION_SPEC.md, D
 ---
 
 > 本文档基于 2026-07-01 对抗式审查（Claude 会话 d6f5e7ee）的结论整理。后续如需调整，追加版本号和新文件，不覆盖本版。
+
+---
+
+## 7. V1.1 变更（2026-12-02，T-5065 追加；上文 V1.0.0 正文保留作历史）
+
+- **知识库口径**：3009 → **2918**（2026-11-28 删除 91 条空壳条目，清单 `artifacts/kb_audit/deleted_2026-11-28.txt`）。本文第 1、5.2 节的"3009 条 / 717 机构 / 1276 文献"是 V1.0 历史数字；当前口径以 `README.md` 第 0 节与 `docs/README.md` 第 3 节为准（2918 条、715 来源网址、1274 来源标题、218 机构）。答辩口径同步为 2918，解释话术："质检清理空壳条目，更精而非更少"。
+- **默认检索器**：部署配置默认 `LABSAFE_RETRIEVER=hybrid`（2026-12-02 负责人拍板）；`web_demo/services/kb_service.py::current_retriever()` 的代码级 fallback 仍为 `legacy`，供无索引环境（部分测试、CI）回退。hybrid 分数是 bge-m3 余弦（0~1），超范围阈值 0.55、低置信度阈值 0.60 **仅 hybrid 生效**；legacy 的 8.0 / 3.5 不变。重标定必须走 T-5063 流程：可复跑脚本 `scripts/calibrate_thresholds.py` + 标定报告 + 负责人拍板。
+- **已知瑕疵**：fast-path 车道从引用条目抽句的生成模板在个别题上偏题/断句（T-5064 并排对比 EV-012 液氮、EV-041 PPE），与检索器无关，未编号后续单待修；对外演示抽题时避开这两题或先修复。
+- **测试注意**：pytest 默认走 legacy 路径；涉及 hybrid 的测试显式设 env。伤亡扫描在 hybrid 下复测用 `LABSAFE_RETRIEVER=hybrid py -3.14 -I scripts/scan_casualty_refusals.py`（需 `.cache/rag_index` 索引在位，manifest 记录 kb_sha256）。

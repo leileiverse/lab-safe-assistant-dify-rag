@@ -5,6 +5,8 @@
 > **接收人**：后续开发/维护团队  
 > **仓库地址**：https://github.com/leilehuimieba/lab-safe-assistant-dify-rag
 
+> **2026-12-02 注记**：本文定格为 2026-08-01 交接快照，正文（含"当前口径：3009 条"等字样）不再更新。当前口径以 `README.md` 第 0 节与 `docs/README.md` 第 3 节为准（KB 2918 条、默认检索器 hybrid、Dify 停用状态见 `docs/ops/Dify停用与检索服务切换说明_20261202.md`）；云端 AI 接手先读 `docs/AI状态快照_20261202.md`。
+
 ---
 
 ## 〇、2026-08-01 接手前必读
