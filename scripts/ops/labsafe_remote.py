@@ -94,7 +94,11 @@ def run_raw(client: paramiko.SSHClient, command: str, timeout: int) -> tuple[int
 
 def run_ps(client: paramiko.SSHClient, script: str, timeout: int = 120) -> tuple[int, str, str]:
     """Run a PowerShell snippet remotely; UTF-8 output, no quoting problems."""
-    preamble = "[Console]::OutputEncoding=[Text.Encoding]::UTF8\n$ErrorActionPreference='Continue'\n"
+    preamble = (
+        "[Console]::OutputEncoding=[Text.Encoding]::UTF8\n"
+        "$ProgressPreference='SilentlyContinue'\n"
+        "$ErrorActionPreference='Continue'\n"
+    )
     encoded = base64.b64encode((preamble + script).encode("utf-16-le")).decode("ascii")
     return run_raw(
         client,
