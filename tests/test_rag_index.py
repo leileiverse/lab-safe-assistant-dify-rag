@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from libs import rag_index
 
@@ -148,4 +149,77 @@ def test_get_model_is_singleton_under_concurrent_calls(monkeypatch):
         assert not thread.is_alive()
     assert calls == 1
     assert len({id(item) for item in results}) == 1
+
+
+class _FakeResponse:
+    def __init__(self, status_code: int = 200, payload: dict | None = None, text: str = "") -> None:
+        self.status_code = status_code
+        self._payload = payload or {}
+        self.text = text
+
+    def json(self) -> dict:
+        return self._payload
+
+
+def test_embedding_provider_prefers_explicit_setting(monkeypatch):
+    for name in ("EMBEDDING_PROVIDER", "SILICONFLOW_API_KEY", "EMBEDDING_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    assert rag_index.embedding_provider() == "local"
+    monkeypatch.setenv("SILICONFLOW_API_KEY", "sk-test")
+    assert rag_index.embedding_provider() == "api"
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "local")
+    assert rag_index.embedding_provider() == "local"
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "bogus")
+    with pytest.raises(ValueError):
+        rag_index.embedding_provider()
+
+
+def test_embed_query_calls_api_and_normalises(monkeypatch):
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "api")
+    monkeypatch.setenv("SILICONFLOW_API_KEY", "sk-test")
+    captured: dict = {}
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        captured.update(url=url, headers=headers, json=json, timeout=timeout)
+        return _FakeResponse(payload={"data": [{"embedding": [3.0, 4.0]}]})
+
+    monkeypatch.setattr(rag_index.requests, "post", fake_post)
+    vector = rag_index.embed_query("液氮")
+    assert captured["url"].endswith("/embeddings")
+    assert captured["headers"]["Authorization"] == "Bearer sk-test"
+    assert captured["json"]["model"] == "BAAI/bge-m3"
+    assert captured["json"]["input"] == ["液氮"]
+    assert np.allclose(vector, [0.6, 0.8])
+
+
+def test_embed_query_surfaces_api_errors(monkeypatch):
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "api")
+    monkeypatch.setenv("SILICONFLOW_API_KEY", "sk-test")
+    monkeypatch.setattr(rag_index.requests, "post", lambda *args, **kwargs: _FakeResponse(status_code=503, text="busy"))
+    with pytest.raises(RuntimeError):
+        rag_index.embed_query("液氮")
+
+
+def test_embed_query_requires_key_for_api(monkeypatch):
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "api")
+    monkeypatch.delenv("SILICONFLOW_API_KEY", raising=False)
+    monkeypatch.delenv("EMBEDDING_API_KEY", raising=False)
+    with pytest.raises(RuntimeError):
+        rag_index.embed_query("液氮")
+
+
+def test_search_uses_embed_query_instead_of_local_model(monkeypatch):
+    def fail():
+        raise AssertionError("local model must not be used when the API provider is active")
+
+    monkeypatch.setattr(rag_index, "get_model", fail)
+    monkeypatch.setattr(rag_index, "embed_query", lambda question: np.asarray([0.0, 1.0], dtype=np.float32))
+    index = {
+        "embeddings": np.asarray([[1.0, 0.0], [0.0, 1.0]], dtype=np.float32),
+        "ids": ["kb-a", "kb-b"],
+        "manifest": {},
+    }
+    results = rag_index.search("任意问题", index, 2)
+    assert [kb_id for kb_id, _score in results] == ["kb-b", "kb-a"]
+    assert results[0][1] == pytest.approx(1.0)
 

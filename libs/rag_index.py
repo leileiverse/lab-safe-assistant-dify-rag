@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 import numpy as np
+import requests
 
 try:
     from sentence_transformers import SentenceTransformer
@@ -35,6 +36,8 @@ from .kb_schema import KB_HEADERS
 logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL_NAME = "BAAI/bge-m3"
+DEFAULT_EMBEDDING_API_BASE = "https://api.siliconflow.cn/v1"
+DEFAULT_EMBEDDING_API_MODEL = "BAAI/bge-m3"
 DEFAULT_DOC_FIELDS: tuple[str, ...] = ("title", "question", "answer")
 _FIELD_ALIASES: dict[str, tuple[str, int | None]] = {
     "answer400": ("answer", 400),
@@ -173,6 +176,59 @@ def _encode(
     return _normalise_embeddings(encoded, len(texts))
 
 
+def _embedding_api_key() -> str:
+    return (os.getenv("SILICONFLOW_API_KEY") or os.getenv("EMBEDDING_API_KEY") or "").strip()
+
+
+def _embedding_api_timeout() -> float:
+    try:
+        return max(1.0, float(os.getenv("EMBEDDING_API_TIMEOUT", "10")))
+    except (TypeError, ValueError):
+        return 10.0
+
+
+def embedding_provider() -> str:
+    """Return ``"api"`` or ``"local"`` for query embeddings.
+
+    ``EMBEDDING_PROVIDER`` wins when set. Otherwise an API key switches to the
+    HTTP provider, so a GPU-less deployment can search a locally built index
+    without torch. Index building still requires the local model.
+    """
+
+    configured = (os.getenv("EMBEDDING_PROVIDER") or "").strip().lower()
+    if configured in {"api", "local"}:
+        return configured
+    if configured:
+        raise ValueError(f"unknown EMBEDDING_PROVIDER: {configured}")
+    return "api" if _embedding_api_key() else "local"
+
+
+def embed_query(question: str) -> np.ndarray:
+    """Embed one query with the configured provider, L2-normalised."""
+
+    if embedding_provider() != "api":
+        return _encode(get_model(), [question], 1, show_progress_bar=False)[0]
+
+    api_key = _embedding_api_key()
+    if not api_key:
+        raise RuntimeError("EMBEDDING_PROVIDER=api but no SILICONFLOW_API_KEY/EMBEDDING_API_KEY is set")
+    base = (os.getenv("EMBEDDING_API_BASE") or DEFAULT_EMBEDDING_API_BASE).rstrip("/")
+    model = os.getenv("EMBEDDING_API_MODEL") or DEFAULT_EMBEDDING_API_MODEL
+    response = requests.post(
+        f"{base}/embeddings",
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={"model": model, "input": [question], "encoding_format": "float"},
+        timeout=_embedding_api_timeout(),
+    )
+    if response.status_code != 200:
+        raise RuntimeError(f"embedding API returned HTTP {response.status_code}: {response.text[:200]}")
+    try:
+        vector = response.json()["data"][0]["embedding"]
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise RuntimeError(f"unexpected embedding API response: {response.text[:200]}") from exc
+    return _normalise_embeddings([vector], 1)[0]
+
+
 def build_index(
     rows: Iterable[Mapping[str, Any]],
     out_dir: Path | str,
@@ -301,8 +357,8 @@ def search(question: str, index: Mapping[str, Any], top_n: int) -> list[tuple[st
     ids = [str(item) for item in index["ids"]]
     if embeddings.ndim != 2 or embeddings.shape[0] != len(ids):
         raise ValueError("invalid RAG index shape")
-    model = get_model()
-    query_embedding = _encode(model, [question], 1, show_progress_bar=False)[0]
+    query_embedding = embed_query(question)
+
     scores = embeddings @ query_embedding
     order = np.argsort(-scores, kind="stable")[:top_n]
     return [(ids[int(position)], float(scores[int(position)])) for position in order]
