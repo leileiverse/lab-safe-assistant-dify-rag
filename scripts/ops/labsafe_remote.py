@@ -9,14 +9,14 @@ so passwords never have to sit in a file:
     $env:LABSAFE_SSH_PASSWORD = "........"
 
 Commands
-    probe                      fingerprint the remote box (OS, python, ports, disk)
-    run -- <powershell>        run a PowerShell snippet on the remote box
-    put --local a --remote b   upload a file
-    get --remote b --local a   download a file
+    probe                        fingerprint the remote box (OS, python, ports, disk)
+    run --command "<powershell>" run a PowerShell snippet on the remote box
+    put --local a --remote b     upload a file
+    get --remote b --local a     download a file
 
 Examples
     py -3.14 scripts/ops/labsafe_remote.py probe
-    py -3.14 scripts/ops/labsafe_remote.py run -- "Get-Service sshd"
+    py -3.14 scripts/ops/labsafe_remote.py run --command "Get-Service sshd"
     py -3.14 scripts/ops/labsafe_remote.py put --local dist.tar.gz --remote C:/Users/alice/labsafe.tar.gz
 
 Absolute paths with drive letters should use forward slashes ("C:/Users/...").
@@ -83,10 +83,13 @@ def _decode(raw: bytes) -> str:
 
 def run_raw(client: paramiko.SSHClient, command: str, timeout: int) -> tuple[int, str, str]:
     stdin, stdout, stderr = client.exec_command(command, timeout=timeout)
+    channel = stdout.channel
+    # Merge stderr into stdout: otherwise a command that only writes progress to
+    # stderr looks silent and the channel read times out.
+    channel.set_combine_stderr(True)
     out = _decode(stdout.read())
-    err = _decode(stderr.read())
-    code = stdout.channel.recv_exit_status()
-    return code, out, err
+    code = channel.recv_exit_status()
+    return code, out, ""
 
 
 def run_ps(client: paramiko.SSHClient, script: str, timeout: int = 120) -> tuple[int, str, str]:
@@ -137,10 +140,18 @@ def do_probe(client: paramiko.SSHClient, args: argparse.Namespace) -> int:
     return 0 if failures == 0 else 1
 
 
-def do_run(client: paramiko.SSHClient, args: argparse.Namespace, remote_cmd: list[str]) -> int:
-    if not remote_cmd:
-        sys.exit("run needs a command: ... run -- \"Get-Service sshd\"")
-    script = " ".join(remote_cmd) if len(remote_cmd) > 1 else remote_cmd[0]
+def do_run(client: paramiko.SSHClient, args: argparse.Namespace) -> int:
+    if args.command_file:
+        with open(args.command_file, "r", encoding="utf-8") as fh:
+            script = fh.read()
+    elif args.command:
+        script = args.command
+    else:
+        sys.exit('run needs --command or --command-file')
+    if getattr(args, "echo", False):
+        print("--- script ---")
+        print(script.strip())
+        print("--- output ---")
     code, out, err = run_ps(client, script, timeout=args.timeout)
     if out:
         print(out.rstrip())
@@ -194,7 +205,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=int, default=60)
     parser.add_argument("--local")
     parser.add_argument("--remote")
-    parser.add_argument("remote_cmd", nargs=argparse.REMAINDER)
+    parser.add_argument("--command")
+    parser.add_argument("--command-file")
+    parser.add_argument("--echo", action="store_true")
 
     args = parser.parse_args(argv)
 
@@ -213,8 +226,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "probe":
             return do_probe(client, args)
         if args.action == "run":
-            cmd = [c for c in args.remote_cmd if c != "--"]
-            return do_run(client, args, cmd)
+            return do_run(client, args)
         if args.action == "put":
             return do_put(client, args)
         if args.action == "get":
