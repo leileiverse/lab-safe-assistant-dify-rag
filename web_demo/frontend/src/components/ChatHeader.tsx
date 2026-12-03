@@ -1,8 +1,10 @@
 interface Props {
   count: number;
+  llmOn: boolean;
+  onToggleLlm: () => void;
 }
 
-export default function ChatHeader({ count }: Props) {
+export default function ChatHeader({ count, llmOn, onToggleLlm }: Props) {
   return (
     <div className="chat-header">
       <div className="chat-title">
@@ -14,7 +16,18 @@ export default function ChatHeader({ count }: Props) {
             </span>
           )}
         </h2>
-        <span className="lane">Dify + RAG 智能问答链路</span>
+        <span className="lane">本地知识库 + 规则引擎（Dify 已停用）</span>
+      </div>
+      <div className="mode-switch" role="group" aria-label="AI 增强开关">
+        <button
+          type="button"
+          className={llmOn ? 'on' : ''}
+          aria-pressed={llmOn}
+          onClick={onToggleLlm}
+          title="开启后：检索到的知识库条目交给大模型改写成更贴题的回答；应急类问题仍由规则引擎直接回答，不经过模型"
+        >
+          AI 增强 {llmOn ? '开' : '关'}
+        </button>
       </div>
     </div>
   );

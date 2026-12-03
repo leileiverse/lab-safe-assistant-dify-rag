@@ -69,6 +69,25 @@ export default function ChatPage() {
   const [error, setError] = useState<AppError | null>(null);
   const [lastSearchCitations, setLastSearchCitations] = useState<Citation[]>([]);
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
+  const [llmOn, setLlmOn] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('labsafe_llm_enhance') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleLlm = () => {
+    setLlmOn((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('labsafe_llm_enhance', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
@@ -116,7 +135,7 @@ export default function ChatPage() {
     setMessages((m) => [...m, userMsg]);
     setInput('');
     try {
-      const resp: ChatResponse = await send({ question: q, mode: 'lab', session_id: sessionId });
+      const resp: ChatResponse = await send({ question: q, mode: 'lab', session_id: sessionId, llm: llmOn });
       if (resp.session_id) {
         setSessionId(resp.session_id);
       }
@@ -221,7 +240,7 @@ export default function ChatPage() {
       />
 
       <main className="main">
-        <ChatHeader count={userTurns} />
+        <ChatHeader count={userTurns} llmOn={llmOn} onToggleLlm={toggleLlm} />
 
         <div className="chat-scroll" ref={scrollRef}>
           <div className="chat-stream">

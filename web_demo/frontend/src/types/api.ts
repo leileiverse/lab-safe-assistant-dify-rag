@@ -14,6 +14,8 @@ export interface ChatRequest {
   mode: string;
   question: string;
   session_id?: string;
+  /** AI 增强开关：服务端需开启 LABSAFE_LLM_ENHANCE，否则忽略 */
+  llm?: boolean;
 }
 
 export type DecisionKind =
@@ -36,6 +38,8 @@ export interface ChatResponse {
   matched_rule_action: string;
   low_confidence: boolean;
   low_confidence_reason: string;
+  /** rule-engine / template / llm：这句话是谁写的 */
+  answer_source?: string;
   followup_logged: boolean;
   elapsed_ms: number;
   session_id: string;

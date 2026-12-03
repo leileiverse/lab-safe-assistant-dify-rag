@@ -224,7 +224,10 @@ def build_user_message(question: str, citations: list[Citation]) -> str:
 def call_upstream(mode: str, question: str, citations: list[Citation], guardrail: str = "") -> tuple[str, str]:
     env = {
         "base_url": os.getenv("OPENAI_BASE_URL", DEFAULT_BASE_URL).strip(),
-        "api_key": os.getenv("OPENAI_API_KEY", "").strip(),
+        # OPENAI_API_KEY wins so the reply model can be billed/rotated separately
+        # from the embedding key; falling back to SILICONFLOW_API_KEY keeps the
+        # single-key deployment working (both endpoints are OpenAI compatible).
+        "api_key": (os.getenv("OPENAI_API_KEY") or os.getenv("SILICONFLOW_API_KEY") or "").strip(),
         "model": os.getenv("OPENAI_MODEL", DEFAULT_MODEL).strip(),
         "fallback": [
             item.strip()

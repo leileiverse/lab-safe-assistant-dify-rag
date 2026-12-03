@@ -172,6 +172,15 @@ export default function ChatMessage({ msg, onFeedback }: Props) {
                   {' '}· <strong style={{ color: 'var(--ok-600, #0a7f44)' }}>缓存命中</strong>
                 </>
               ) : null}
+              {r.answer_source === 'llm' ? (
+                <>
+                  {' '}· <strong style={{ color: 'var(--accent, #2563eb)' }}>AI 增强</strong>
+                </>
+              ) : r.answer_source === 'rule-engine' ? (
+                <>
+                  {' '}· 规则引擎
+                </>
+              ) : null}
               <div style={{ marginTop: 4 }}>
                 检索 {r.timings?.retrieve_ms ?? 0}ms
                 {' '}· 规则 {r.timings?.rule_ms ?? 0}ms

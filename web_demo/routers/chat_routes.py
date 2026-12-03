@@ -27,10 +27,29 @@ from ..services import (
 )
 from ..services.auth_service import verify_password
 from ..services.kb_usage_service import record_kb_usage
+from ..services.llm_enhance_service import LLM_TOP_K, enhance_answer, llm_requested
 
 router = APIRouter(dependencies=[Depends(verify_password)])
 
 logger = logging.getLogger(__name__)
+
+
+def _try_llm_enhance(question: str, citations: list, template_answer: str) -> tuple[str, str, str]:
+    """Return ``(answer, model, source)``.
+
+    ``source`` is ``"template"`` whenever the model did not produce something
+    usable, so callers never have to reason about failures themselves.
+    """
+
+    try:
+        answer, model = enhance_answer(question, citations)
+    except Exception as exc:  # noqa: BLE001 - any upstream problem means fallback
+        logger.warning("llm enhance failed, falling back to template: %s", exc)
+        return template_answer, "", "template"
+    if not answer or not answer.strip():
+        logger.warning("llm enhance returned empty output, falling back to template")
+        return template_answer, "", "template"
+    return answer.strip(), model, "llm"
 
 
 def _classify_dify_failure(detail: str) -> str:
@@ -187,8 +206,11 @@ def chat(payload: ChatRequest) -> ChatResponse:
         "cache_hit": False,
     }
 
+    use_llm = llm_requested(bool(getattr(payload, "llm", False)))
+
     t_retrieve = time.perf_counter()
-    citations = retrieve_citations(question, top_k=DEFAULT_TOP_K)
+    citations = retrieve_citations(question, top_k=LLM_TOP_K if use_llm else DEFAULT_TOP_K)
+    retrieved_citations = citations
     timings["retrieve_ms"] = round((time.perf_counter() - t_retrieve) * 1000)
 
     t_rule = time.perf_counter()
@@ -225,6 +247,7 @@ def chat(payload: ChatRequest) -> ChatResponse:
             risk_level=str((rule or {}).get("severity") or ""),
             matched_rule_id=str((rule or {}).get("id") or ""),
             matched_rule_action=rule_action,
+            answer_source="rule-engine",
             elapsed_ms=elapsed_ms,
             session_id=session.session_id,
             citations=citations,
@@ -247,7 +270,21 @@ def chat(payload: ChatRequest) -> ChatResponse:
     if fast_path_citations:
         citations = fast_path_citations
         answer = build_fast_path_answer(question, citations)
-        set_cached_answer(question, {"answer": answer, "model": "local-fast-path", "citations": [item.model_dump() if hasattr(item, "model_dump") else item for item in citations]})
+        answer_model = "local-fast-path"
+        answer_source = "template"
+        answer_decision = "dify_answer"
+        if use_llm:
+            # Prompt gets the *unfiltered* candidates: deciding which of them is
+            # relevant is exactly what the model is here for.
+            t_llm = time.perf_counter()
+            answer, llm_model, answer_source = _try_llm_enhance(question, retrieved_citations, answer)
+            timings["upstream_ms"] = round((time.perf_counter() - t_llm) * 1000)
+            if answer_source == "llm":
+                answer_model = llm_model
+                answer_decision = "llm_answer"
+                citations = retrieved_citations
+        if answer_source != "llm":
+            set_cached_answer(question, {"answer": answer, "model": "local-fast-path", "citations": [item.model_dump() if hasattr(item, "model_dump") else item for item in citations]})
         elapsed_ms = round((time.perf_counter() - t0) * 1000)
         _record_metrics(total_ms=elapsed_ms, **timings)
         add_history(session.session_id, question, answer)
@@ -255,13 +292,14 @@ def chat(payload: ChatRequest) -> ChatResponse:
         return ChatResponse(
             answer=answer,
             mode=mode,
-            model="local-fast-path",
-            decision="dify_answer",
+            model=answer_model,
+            decision=answer_decision,
             risk_level="",
             matched_rule_id="",
             matched_rule_action="",
             low_confidence=False,
             low_confidence_reason="",
+            answer_source=answer_source,
             followup_logged=False,
             elapsed_ms=elapsed_ms,
             session_id=session.session_id,
@@ -294,7 +332,10 @@ def chat(payload: ChatRequest) -> ChatResponse:
         # （has_casualty_report），漏传会让"同事昏迷不醒"这类问句重新落回
         # 婉拒模板，而单测未必覆盖到真实路由路径。
         is_oos, oos_reason = assess_out_of_scope(rule, citations, question)
+        answer_source = "template"
         if is_oos:
+            # Out-of-scope is a deliberate refusal: the model must not turn it
+            # into a safety answer just because the switch is on.
             decision = "out_of_scope_local"
             answer = _build_out_of_scope_answer(question)
             model = "local-kb-conservative"
@@ -302,6 +343,14 @@ def chat(payload: ChatRequest) -> ChatResponse:
             answer = build_fast_path_answer(question, citations)
             model = "local-kb-complete"
             decision = "local_complete_low_confidence" if low_confidence else "local_complete_answer"
+            if use_llm:
+                t_llm = time.perf_counter()
+                answer, llm_model, answer_source = _try_llm_enhance(question, retrieved_citations, answer)
+                timings["upstream_ms"] = round((time.perf_counter() - t_llm) * 1000)
+                if answer_source == "llm":
+                    model = llm_model
+                    decision = "llm_answer"
+                    citations = retrieved_citations
         else:
             # No OOS AND no citations: high confidence with zero
             # citations is rare (assess_out_of_scope would have caught
@@ -341,6 +390,7 @@ def chat(payload: ChatRequest) -> ChatResponse:
             matched_rule_action=rule_action,
             low_confidence=low_confidence,
             low_confidence_reason=low_reason,
+            answer_source=answer_source,
             followup_logged=followup_logged,
             elapsed_ms=elapsed_ms,
             session_id=session.session_id,

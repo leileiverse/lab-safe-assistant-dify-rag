@@ -5,6 +5,7 @@ class ChatRequest(BaseModel):
     mode: str = Field(default="lab", description="当前独立项目固定使用 lab / Dify RAG 链路")
     question: str = Field(min_length=1, max_length=4000)
     session_id: str = Field(default="", description="多轮对话会话 ID，留空则每次新建会话")
+    llm: bool = Field(default=False, description="AI 增强开关：为 true 时用模型把检索到的引用改写成回答（服务端需开启 LABSAFE_LLM_ENHANCE）")
 
 class Citation(BaseModel):
     kb_id: str
@@ -38,6 +39,7 @@ class ChatResponse(BaseModel):
     matched_rule_action: str = ""
     low_confidence: bool = False
     low_confidence_reason: str = ""
+    answer_source: str = Field(default="", description="rule-engine / template / llm：这句话是谁写的，便于界面对比与评审核验")
     answer_possibly_truncated: bool = False
     followup_logged: bool = False
     elapsed_ms: int = 0
