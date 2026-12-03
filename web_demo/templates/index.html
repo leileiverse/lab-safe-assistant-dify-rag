@@ -101,8 +101,7 @@ async function loadMeta(){
   $('meta').innerHTML = `<h2>运行状态</h2>
     <div><span>应用版本</span><span>${esc(data.app_version)}</span></div>
     <div><span>问答链路</span><span>${esc(data.chat_lane_lab)}</span></div>
-    <div><span>Dify API</span><span>${esc(data.dify_base_url)}</span></div>
-    <div><span>Dify Key</span><span>${data.dify_app_key_configured ? '已配置' : '未配置'}</span></div>
+    <div><span>上游模式</span><span>本地知识库（Dify 已停用）</span></div>
     <div><span>知识库</span><span>${esc(data.knowledge_base_imported)} 正式导入 / ${esc(data.knowledge_base_rows)} 本地</span></div>
     <div><span>扩展数据</span><span>${esc(data.knowledge_base_external || 0)} 外部权威来源；${esc(data.knowledge_base_chunked || 0)} 切分片段仅作检索粒度优化</span></div>
     <div><span>评测口径</span><span>${esc(data.formal_eval_score)}；${esc(data.stability_status)}</span></div>

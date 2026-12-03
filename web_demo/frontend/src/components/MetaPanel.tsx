@@ -106,15 +106,8 @@ export default function MetaPanel({ meta, health, loading, stats, lastSearchCita
             <span className="meta-value">:{meta.demo_port}</span>
           </div>
           <div className="meta-row">
-            <span className="meta-label">Dify Base</span>
-            <span className="meta-value muted" style={{ fontSize: 11 }}>{meta.dify_base_url}</span>
-          </div>
-          <div className="meta-row">
-            <span className="meta-label">App Key</span>
-            <span className="meta-value">
-              <span className={`status-dot ${meta.dify_app_key_configured ? 'dot-ok' : 'dot-err'}`} />
-              {meta.dify_app_key_configured ? '已配置' : '未配置'}
-            </span>
+            <span className="meta-label">上游模式</span>
+            <span className="meta-value">本地知识库（Dify 已停用）</span>
           </div>
         </div>
       </div>
