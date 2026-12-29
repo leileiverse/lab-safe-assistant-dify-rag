@@ -39,7 +39,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 # Windows 控制台默认 GBK，中文问句会输出成乱码，扫描结果本身就没法读。
-if hasattr(sys.stdout, "buffer"):
+if __name__ == "__main__" and hasattr(sys.stdout, "buffer"):
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
 from web_demo.services.answer_service import assess_out_of_scope  # noqa: E402
@@ -199,7 +199,9 @@ def main() -> int:
             writer.writerows(rows)
         print(f"\nwrote {args.csv}")
 
-    return 1 if refused else 0
+    missed = [r for r in rows if r["terminal"] != "yes" or r["rule_action"] != "redirect_emergency"]
+    print(f"[4] 未进入应急处置: {len(missed)}")
+    return 1 if refused or missed else 0
 
 
 if __name__ == "__main__":

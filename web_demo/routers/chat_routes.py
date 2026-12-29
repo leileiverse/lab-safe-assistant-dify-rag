@@ -208,11 +208,6 @@ def chat(payload: ChatRequest) -> ChatResponse:
 
     use_llm = llm_requested(bool(getattr(payload, "llm", False)))
 
-    t_retrieve = time.perf_counter()
-    citations = retrieve_citations(question, top_k=LLM_TOP_K if use_llm else DEFAULT_TOP_K)
-    retrieved_citations = citations
-    timings["retrieve_ms"] = round((time.perf_counter() - t_retrieve) * 1000)
-
     t_rule = time.perf_counter()
     rule = match_rule(question)
     timings["rule_ms"] = round((time.perf_counter() - t_rule) * 1000)
@@ -227,7 +222,18 @@ def chat(payload: ChatRequest) -> ChatResponse:
     decision = "dify_answer"
     followup_logged = False
 
-    if rule and should_enforce_terminal_rule(question, rule):
+    terminal = bool(rule) and should_enforce_terminal_rule(question, rule)
+    # Emergency responses are deterministic. Never delay them for a remote
+    # embedding or present loosely related search hits as first-aid evidence.
+    if terminal and (rule_action == "redirect_emergency" or rule["id"] == "R-035"):
+        citations = []
+    else:
+        t_retrieve = time.perf_counter()
+        citations = retrieve_citations(question, top_k=LLM_TOP_K if use_llm else DEFAULT_TOP_K)
+        timings["retrieve_ms"] = round((time.perf_counter() - t_retrieve) * 1000)
+    retrieved_citations = citations
+
+    if rule and terminal:
         decision = (
             "rule_blocked" if rule_action == "refuse"
             else "emergency_redirect" if rule_action == "redirect_emergency"

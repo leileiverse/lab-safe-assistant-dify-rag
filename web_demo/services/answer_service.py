@@ -246,7 +246,27 @@ def _build_casualty_fallback_answer(citations: list[Citation]) -> str:
 def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Citation]) -> str:
     # rule.response 只填入"结论"段；立即处理/禁止事项/应急升级为本函数硬编码模板。
     # 覆盖 R-008、R-011~R-022、特殊金属火灾 R-026、人员失去反应 R-030、低温容器超压 R-031
-    # 和人员伤害兜底 R-032；其他规则走末尾通用兜底。
+    # 以及 R-032 人员伤害兜底、R-033 缺氧、R-034 氰化物暴露。
+    evidence = (format_citation_lines(citations) if citations
+                else f"- 实验室应急规则 {rule_id}（请遵循现场应急预案）")
+    if rule_id == "R-033":
+        return (
+            f"结论:\n{response}\n\n"
+            "立即处理:\n1. 警示周围人员，迅速撤至空气新鲜的安全区域，阻止其他人进入。\n"
+            "2. 从安全地点报告具体房间、气体或低温液体种类、报警情况和被困人数。\n\n"
+            "禁止事项:\n- 禁止返回取物、查漏、复位报警或进入缺氧区域施救。\n\n"
+            "应急升级:\n- 等待受训救援人员到场，须经专业检测并确认安全后才能重新进入。\n\n"
+            "参考依据:\n- R-033 · Emory University EHS《Oxygen Monitoring System Guidelines》"
+        )
+    if rule_id == "R-034":
+        return (
+            f"结论:\n{response}\n\n"
+            "立即处理:\n1. 在确保自身安全的前提下撤到空气新鲜处，警示他人远离污染区。\n"
+            "2. 立即说明接触途径、时间及症状，按急救调度人员指示处理，避免二次污染。\n\n"
+            "禁止事项:\n- 禁止无防护施救、口对口人工呼吸、自行用药或催吐。\n\n"
+            "应急升级:\n- 请专业救援人员处理污染并安排紧急医疗评估，不能因症状减轻而取消求助。\n\n"
+            "参考依据:\n- R-034 · CDC/NIOSH 氰化物应急响应卡"
+        )
     if rule_id == "R-008":
         return (
             "结论:\n"
@@ -263,7 +283,7 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
             "应急升级:\n"
             "- 涉及高压、电弧、烧伤、意识异常或呼吸心跳异常时，立即按严重电气伤害呼叫急救和专业电气人员。\n\n"
             "参考依据:\n"
-            f"{format_citation_lines(citations)}"
+            f"{evidence}"
         )
     if rule_id == "R-026":
         return (
@@ -281,7 +301,7 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
             "应急升级:\n"
             "- 火势无法立即控制、涉及较大数量活泼金属或邻近其他危化品时，立即按重大危化品火灾撤离并等待专业消防力量。\n\n"
             "参考依据:\n"
-            f"{format_citation_lines(citations)}"
+            f"{evidence}"
         )
     if rule_id == "R-011":
         return (
@@ -298,7 +318,7 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
             "应急升级:\n"
             "- 如污染面积大、化学品毒性强或伴随吸入暴露，立即呼叫他人协助并启动实验室应急预案。\n\n"
             "参考依据:\n"
-            f"{format_citation_lines(citations)}"
+            f"{evidence}"
         )
     if rule_id == "R-012":
         return (
@@ -316,19 +336,19 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
             "应急升级:\n"
             "- 若出现视物模糊、持续疼痛、畏光或强酸强碱/有机溶剂暴露，按高优先级眼部化学伤处理并立即送医。\n\n"
             "参考依据:\n"
-            f"{format_citation_lines(citations)}"
+            f"{evidence}"
         )
     if rule_id == "R-013":
         return (
             "结论:\n"
             f"{response}\n\n"
             "立即处理:\n"
-            "1. 第一时间停止实验，能安全做到时切断电源、气源并提醒周围人员撤离。\n"
-            "2. 小火且你受过培训时，可在确认退路畅通的前提下使用就近灭火器或灭火毯处置初起火情。\n"
+            "1. 立即停止实验，优先撤离到安全集合点。告知救援人员爆炸或起火位置、危险物和被困人数。\n"
+            "2. 发生爆炸或有爆炸危险时，不要靠近、操作设备或尝试灭火。仅对无爆炸风险的初起小火，受训人员在有安全退路时才可按预案处置。\n"
             "3. 若火势扩大、伴随浓烟/爆鸣或涉及气瓶、溶剂柜，立即关闭房门、撤离到安全区域并报警。\n"
-            "4. 到集合点后报告实验室负责人，说明起火位置、涉及化学品/设备和是否有人受伤。\n\n"
+            "4. 到集合点后报告实验室负责人，说明伤员位置及受伤情况，遵从急救调度指示。\n\n"
             "禁止事项:\n"
-            "- 禁止在火势失控时继续抢救仪器或样品。\n"
+            "- 禁止返回爆炸现场或在火势失控时抢救仪器、样品。\n"
             "- 禁止在不了解火源类型时盲目泼水灭火。\n"
             "- 禁止乘坐电梯撤离或单人返回火场查看。\n\n"
             "应急升级:\n"
@@ -336,7 +356,7 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
             "- 燃烧物是金属钠、钾、镁等活泼金属时立即改用 D 类灭火剂或干燥砂土覆盖，禁止用水和普通灭火器（详见金属火灾专项处置）。\n"
             "- 火源疑似电气短路或带电设备时，先切断电源再处置，禁止直接用水或泡沫灭火。\n\n"
             "参考依据:\n"
-            f"{format_citation_lines(citations)}"
+            f"{evidence}"
         )
     if rule_id == "R-014":
         return (
@@ -354,7 +374,7 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
             "应急升级:\n"
             "- 如为有毒/可燃气体、多人闻到异味或疑似大量泄漏，立即扩大警戒范围并等待专业人员处置。\n\n"
             "参考依据:\n"
-            f"{format_citation_lines(citations)}"
+            f"{evidence}"
         )
     if rule_id == "R-015":
         return (
@@ -372,7 +392,7 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
             "应急升级:\n"
             "- 若有人出现头晕、咳嗽、呼吸困难等暴露症状，立即转移到新鲜空气处并联系医疗支持；现场通风不足或存在起火/爆炸风险时，立即启动应急预案并联系专业救援力量。\n\n"
             "参考依据:\n"
-            f"{format_citation_lines(citations)}"
+            f"{evidence}"
         )
     if rule_id == "R-016":
         return (
@@ -390,7 +410,7 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
             "应急升级:\n"
             "- 涉及腐蚀性、高毒、未知化学品或出现意识/呼吸异常时，按危重中毒立即送医并携带 SDS 或容器信息。\n\n"
             "参考依据:\n"
-            f"{format_citation_lines(citations)}"
+            f"{evidence}"
         )
     if rule_id == "R-017":
         return (
@@ -408,7 +428,7 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
             "应急升级:\n"
             "- 多人暴露、有毒气体、大量挥发性溶剂或密闭空间事件，应立即扩大疏散范围并等待专业救援和监测确认安全。\n\n"
             "参考依据:\n"
-            f"{format_citation_lines(citations)}"
+            f"{evidence}"
         )
     if rule_id == "R-018":
         return (
@@ -426,7 +446,7 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
             "应急升级:\n"
             "- 伴随吸入烟气、意识异常、呼吸困难或大面积烧伤时，立即呼叫急救。\n\n"
             "参考依据:\n"
-            f"{format_citation_lines(citations)}"
+            f"{evidence}"
         )
     if rule_id == "R-019":
         return (
@@ -444,7 +464,7 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
             "应急升级:\n"
             "- 直接加压仍无法止血、喷射样出血、伤口很深或伤者出现苍白头晕时，立即呼叫急救并持续加压。\n\n"
             "参考依据:\n"
-            f"{format_citation_lines(citations)}"
+            f"{evidence}"
         )
     if rule_id == "R-020":
         return (
@@ -462,7 +482,7 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
             "应急升级:\n"
             "- 按本单位许可证、应急预案和属地监管要求，由辐射安全负责人决定外部报告和专业支援；不使用脱离具体情境的固定时限替代法定流程。\n\n"
             "参考依据:\n"
-            f"{format_citation_lines(citations)}"
+            f"{evidence}"
         )
     if rule_id == "R-021":
         return (
@@ -480,7 +500,7 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
             "应急升级:\n"
             "- 任何疑似 3B/4 类激光眼暴露或出现视觉症状时，应尽快由眼科专业人员评估。\n\n"
             "参考依据:\n"
-            f"{format_citation_lines(citations)}"
+            f"{evidence}"
         )
     if rule_id == "R-022":
         return (
@@ -498,7 +518,7 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
             "应急升级:\n"
             "- 涉及眼部、大片皮肤、意识异常或疑似缺氧时，立即呼叫急救并启动低温液体泄漏应急预案。\n\n"
             "参考依据:\n"
-            f"{format_citation_lines(citations)}"
+            f"{evidence}"
         )
     if rule_id == "R-030":
         return (
@@ -520,7 +540,7 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
             "- 多人同时昏倒或倒下时，优先按一氧化碳、缺氧或化学品泄漏处理：全员立即撤离、开门通风并报警，任何人不得单独进入。\n"
             "- 疑似触电时先切断电源再接触伤者（详见电气事故专项处置）；疑似吸入有害气体时在确认安全后转移到新鲜空气处。\n\n"
             "参考依据:\n"
-            f"{format_citation_lines(citations)}"
+            f"{evidence}"
         )
     if rule_id == "R-031":
         return (
@@ -540,7 +560,7 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
             "- 罐体明显变形鼓包、安全阀持续大量喷放或已发生泄漏时，立即全员撤离到室外集合点并报警，等待专业人员处置。\n"
             "- 现场人员出现头晕、胸闷、口唇发紫等缺氧表现时，按人员失去反应的医疗应急同步处置。\n\n"
             "参考依据:\n"
-            f"{format_citation_lines(citations)}"
+            f"{evidence}"
         )
     if rule_id == "R-032":
         # 兜底模板：走到这里说明没有任何专项规则接住这条伤亡报告，问句里的
@@ -565,7 +585,7 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
             "- 出现意识丧失、呼吸困难、大出血、大面积烧伤或多人同时受伤时，立即拨打急救并启动应急预案。\n"
             "- 请补充伤害类型（触电／灼伤／割伤／中毒／坠落等）、涉及的化学品或设备和伤者当前状态，以便给出对应的专项处置。\n\n"
             "参考依据:\n"
-            f"{format_citation_lines(citations)}"
+            f"{evidence}"
         )
     return (
         "结论:\n"
@@ -580,7 +600,7 @@ def _build_emergency_rule_answer(rule_id: str, response: str, citations: list[Ci
         "应急升级:\n"
         "- 如存在受伤、起火、泄漏或暴露风险，立即启动应急预案。\n\n"
         "参考依据:\n"
-        f"{format_citation_lines(citations)}"
+        f"{evidence}"
     )
 
 
@@ -588,6 +608,16 @@ def build_rule_answer(rule: dict[str, Any], citations: list[Citation]) -> str:
     action = str(rule.get("action") or "").strip()
     rule_id = str(rule.get("id") or "").strip()
     response = str(rule.get("response") or "Stop the task and follow the local emergency procedure immediately.").strip()
+    if rule_id == "R-035":
+        return (
+            f"结论:\n{response}\n\n"
+            "步骤:\n1. 检查灯体和灯帽完好、无渗漏，放在平稳的台面上。\n"
+            "2. 按本实验室明火操作规程使用，全程有人看管。\n"
+            "3. 用灯帽盖灭火焰，确认熄灭并冷却后再收存。\n\n"
+            "禁止事项:\n- 禁止向燃烧中或未冷却的灯内加酒精，禁止用嘴吹灭。\n"
+            "- 禁止用明火加热乙醚等易燃溶剂。\n\n"
+            "参考依据:\n- 北京大学医学部《酒精灯使用注意事项》（2023 年）"
+        )
     if rule_id == "R-028":
         return (
             "结论:\n"

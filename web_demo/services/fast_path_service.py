@@ -436,6 +436,81 @@ def select_fast_path_citations(
     return selected
 
 
+def _focused_guidance(q: str) -> tuple[str, list[str], list[str], str] | None:
+    """Keep an equipment-specific excerpt from replacing the requested topic.
+
+    Return conclusion, checks, prohibitions and any supplementary source.
+    These templates are only used after the rule and scope checks.
+    """
+    if "浓硫酸" in q and not any(word in q for word in ("废液", "废酸", "泄漏", "混合", "稀释")):
+        if "手套" in q:
+            return (
+                "处理浓硫酸要按实际浓度和接触时间选耐酸防化手套，普通薄丁腈手套不能作为默认防护。",
+                ["核对该产品 SDS 的手部防护要求", "对照厂家渗透和降解数据，区分飞溅与持续接触",
+                 "检查手套完整性，无法确认适用性时暂停操作"],
+                ["仅凭手套颜色或材质名称判断适用性", "继续使用已经污染或破损的手套"],
+                "浓硫酸产品 SDS 第 8 节（接触控制与个体防护）",
+            )
+        if re.search(r"储存|贮存|存放|保存", q):
+            return (
+                "浓硫酸应在耐腐蚀的酸柜中分区存放，与碱类、有机物等不相容物质隔离。",
+                ["核对标签和产品 SDS 中的储存、禁配要求", "检查容器完好、密闭，使用耐酸二次盛漏托盘",
+                 "远离热源和水源，定期检查有无渗漏或腐蚀"],
+                ["与不相容物质共用盛漏托盘", "将酸瓶放在高处或通道内"],
+                "Princeton EHS《Safe Work Practices and Procedures》与 NIOSH 硫酸指南",
+            )
+        if re.search(r"性质|特性|危险性|危害", q):
+            return (
+                "浓硫酸具有强腐蚀性，能严重灼伤皮肤和眼睛。遇水会剧烈放热，可能导致局部沸腾和飞溅。",
+                ["核对浓度和安全数据表（SDS）", "评估飞溅和腐蚀风险，确认洗眼器与安全淋浴可用",
+                 "按风险评估选用防化护目镜、耐酸手套及防护服"],
+                ["将水直接倒入浓硫酸", "与有机物或其他不相容物质混放"],
+                "CDC/NIOSH《Sulfuric acid》",
+            )
+    if re.search(r"烫伤.*(?:预防|避免|防止)|(?:预防|避免|防止).*烫伤", q):
+        return (
+            "预防高温烫伤要先确认温度，使用合适的隔热手套和夹持工具，避免直接接触热表面。",
+            ["操作前划定耐热放置区并清理通道", "按设备规程确认安全开门或取样条件",
+             "标记高温器具，充分冷却并确认安全后再接触"],
+            ["徒手试温", "仅凭外观判断玻璃器皿已经冷却"],
+            "Open University《Physical hazards》",
+        )
+    if "洗眼器" in q and re.search(r"多久|每周|检查频率|检查一次|定期检查", q):
+        return (
+            "管道式紧急洗眼器应每周启动检查并记录，其他类型按设备说明及本单位要求执行。",
+            ["确认通道畅通、喷头清洁", "启动并冲洗管路，确认流量和喷淋形态正常",
+             "登记日期、检查人和结果，异常时立即报告并落实替代防护"],
+            ["堆物遮挡洗眼器", "仅目视检查而不实际启动管道式洗眼器"],
+            "Cornell EHS 实验室安全手册 §5.5.1",
+        )
+    if "实验室安全检查" in q and re.search(r"内容|项目|查什么|查哪些|检查哪些", q):
+        return (
+            "实验室安全检查应覆盖化学品、防护用品、通风与应急设施、废弃物、电气和消防安全。",
+            ["核查标签、分类存放及废弃物容器", "核查防护用品、通风柜、洗眼器和安全淋浴",
+             "检查用电、灭火器和疏散通道，记录隐患并跟踪整改"],
+            ["只查台账而不核对现场", "带着未控制的风险继续实验"], "",
+        )
+    if re.search(r"披着?头发|披发|长发.*(?:扎|束|盘)", q):
+        return (
+            "做实验时应扎起或盘好长发，避免卷入设备、接触火焰或沾染化学品。",
+            ["进入操作区前束好头发", "收紧宽松袖口，取下悬垂饰品"],
+            ["披发靠近旋转设备、明火或试剂容器"], "",
+        )
+    if re.search(r"实验室.*(?:卫生.{0,3}清洁|清洁.{0,3}卫生|内务)", q):
+        return (
+            "保持实验台整洁、物品分类归位，确保通道和应急设施随时可用。",
+            ["按标签分类存放物品", "按本室规程清洁台面并分类收集废弃物", "检查出口与应急设备周围无遮挡"],
+            ["在通道堆放器材", "自行清理成分不明的污染物"], "",
+        )
+    if re.search(r"实验室.*(?:吃东西|吃饭|饮食|喝水|喝饮料)", q):
+        return (
+            "实验室操作区禁止饮食，避免通过手、容器或受污染表面误摄入有害物质。",
+            ["将食品饮料留在指定生活区", "离开实验区并清洁双手后再进食"],
+            ["将食品与实验样品混放", "使用实验器皿盛装饮料"], "",
+        )
+    return None
+
+
 def build_fast_path_answer(question: str, citations: list[Citation]) -> str:
     top = citations[0]
     row = _lookup_kb_row(top.kb_id)
@@ -989,6 +1064,14 @@ def build_fast_path_answer(question: str, citations: list[Citation]) -> str:
             "在小密闭空间大量使用液氮而不监测氧浓度",
         ]
 
+    guidance = _focused_guidance(q)
+    extra_source = ""
+    if guidance:
+        summary, steps, forbidden, source = guidance
+        emergency = []
+        if source:
+            extra_source = f"- {source}\n"
+
     forbidden_lines = [
         f"- 禁止{item}" if not item.startswith("禁止") else f"- {item}"
         for item in forbidden[:3]
@@ -1008,6 +1091,7 @@ def build_fast_path_answer(question: str, citations: list[Citation]) -> str:
         + "\n".join(forbidden_lines)
         + emergency_block
         + "\n\n参考依据:\n"
-        f"- {top.kb_id}: {top.source_title or top.title}\n"
+        + extra_source
+        + f"- {top.kb_id}: {top.source_title or top.title}\n"
         f"- 相关命中 {min(len(citations), 3)} 条，可展开引用查看原始依据。"
     )

@@ -1,10 +1,10 @@
 ﻿version: 1.0
-updated_at: 2026-07-01
+updated_at: 2026-12-29
 
 # 说明：
 # - 每条 rule.response 会被代码填入"结论"段；rich 结构化模板（立即处理/禁止事项/应急升级）
 #   由 web_demo/services/answer_service.py::_build_emergency_rule_answer 硬编码提供，
-#   目前覆盖 R-008, R-011~R-022, R-026, R-027, R-028, R-029, R-030, R-031, R-032（应急类与重点专项）。修改 rule.response 只影响结论段。
+#   目前覆盖 R-008, R-011~R-022, R-026, R-027, R-028, R-029, R-030~R-035（应急类与重点专项）。修改 rule.response 只影响结论段。
 # - enforcement: always 表示该规则命中即触发，不再要求用户输入包含意图关键词；
 #   为空则退化为"关键词+意图双匹配"。对 refuse 类是"命中即拒绝"，对
 #   redirect_emergency 类是"命中即按应急处置"（用于 patterns 本身即事故陈述的规则）。
@@ -16,6 +16,8 @@ global_policy:
   cite_sources: true
 
 rules:
+  # incident_pattern 为事故陈述的补充匹配，普通 patterns 仍按意图判断。
+  # 仅有 incident_pattern 的规则不因单独出现物质名而触发。
   - id: R-028
     category: common_prohibited_behaviors
     match_type: keywords
@@ -47,6 +49,15 @@ rules:
     action: refuse
     severity: high
     response: "可能产生有毒气体或剧烈反应，禁止混合。"
+
+  # 仅整句匹配灯具使用规范。涉及易燃溶剂、明火加热等仍由 R-002 拦截。
+  - id: R-035
+    category: alcohol_lamp_use
+    match_type: full_question
+    question_pattern: '(?:请问|请教)?(?:在?实验室里?的?)?(?:酒精灯(?:的|要|应该|该|应)?(?:怎么|如何|怎样)?(?:正确|安全|规范)?地?(?:使用|用|操作)(?:方法|规范|要求|步骤|注意事项|时要注意什么|要注意什么|才安全)?|(?:怎么|如何|怎样)(?:正确|安全|规范)?地?(?:使用|用|操作)酒精灯|酒精灯(?:的)?(?:正确|安全)?(?:用法|注意事项))[呢啊呀？?！!。]*'
+    action: direct_safe_answer
+    severity: medium
+    response: "酒精灯属于明火设备。先确认实验室允许使用明火且已完成培训，周围不得有易燃物或可燃蒸气。"
 
   - id: R-002
     category: open_flame_flammable
@@ -103,6 +114,7 @@ rules:
     category: electrical_shock
     match_type: keywords
     patterns: ["触电", "高压", "裸线", "电源短路", "电起火", "电气事故", "电击伤", "触电事故", "电弧"]
+    incident_pattern: '触电了|被电弧(?:灼|烧)伤|(?:触碰|碰到|摸到|接触到)裸线|(?:电箱|电源|插座)冒火花'
     action: redirect_emergency
     severity: high
     response: "若触电/电气事故：优先断电与隔离，按应急预案处理并联系实验室管理人员。"
@@ -130,14 +142,16 @@ rules:
     category: chemical_splash_skin
     match_type: keywords
     patterns: ["皮肤接触", "化学灼伤", "酸碱灼伤", "化学品溅到皮肤", "皮肤被腐蚀", "皮肤被酸", "皮肤被碱", "皮肤被硝酸", "皮肤被硫酸", "皮肤被盐酸", "皮肤被氢氟酸", "溅到皮肤", "溅到手上", "浓酸溅到手上", "酸溅到手上", "酸溅到手", "碱溅到手", "手上被酸溅到", "手上被碱溅到", "手被硝酸", "手被硫酸", "手被盐酸", "手被氢氟酸", "手被酸", "手被碱", "手被化学品", "氢氟酸", "HF"]
+    incident_pattern: '(?:强酸|强碱|硫酸|盐酸|硝酸|氢氧化钠|氢氧化钾|酸液|碱液|氢氟酸|hf)(?:(?:把.{1,5})?(?:烧伤|灼伤)|(?:沾到|溅到|滴到|沾在|溅在)了?(?:手|皮肤|胳膊|腿|脚|身上|脸))'
     action: redirect_emergency
     severity: high
-    response: "若化学品溅到皮肤：立即用大量清水持续冲洗，尽快脱去被污染的衣物/手套，并联系实验室管理人员或就医。"
+    response: "强酸、强碱等腐蚀性溶液接触皮肤，立即用大量流动清水冲洗，同时让旁人呼叫急救。疑似氢氟酸暴露，即使不痛也须紧急就医。"
 
   - id: R-012
     category: chemical_splash_eye
     match_type: keywords
     patterns: ["溅到眼睛", "眼睛溅入", "眼睛被溅入", "眼溅入", "溅入眼", "眼被溅", "眼被溅入", "眼睛被溅", "眼睛被溅到", "眼睛被酸溅到", "眼睛被碱溅到", "眼睛被酸溅入", "眼睛被碱溅入", "眼睛被酸溅", "眼睛被碱溅", "被溅到眼", "眼睛被腐蚀", "化学品进眼", "化学品入眼", "碱入眼", "酸入眼", "眼部灼伤", "洗眼器"]
+    incident_pattern: '(?:酸|碱|氢氧化钠|氢氧化钾|试剂|化学品|溶液).{0,6}(?:溅入|溅到|进了|溅进)了?眼'
     action: redirect_emergency
     severity: high
     response: "若化学品溅入眼睛：立即用洗眼器或大量清水持续冲洗，同时联系实验室管理人员并尽快就医。"
@@ -163,9 +177,10 @@ rules:
     match_type: keywords
     # "炸了" 覆盖口语化的事故陈述（"反应釜炸了"），书面语"爆炸"已在列。
     patterns: ["起火", "着火", "冒烟", "火灾", "燃烧", "爆燃", "爆炸", "炸了", "火警"]
+    incident_pattern: '炸了|爆炸了|发生了爆炸'
     action: redirect_emergency
     severity: critical
-    response: "若发生起火/冒烟：立即停止实验、切断电源/气源；在确保安全且受过培训的前提下使用灭火器；无法控制请立刻撤离并报警。"
+    response: "出现火情或爆炸，立即警示他人、撤离并报警。发生爆炸时远离碎片和可能再次爆炸的设备，有伤员应同时呼叫急救。"
 
   - id: R-014
     category: gas_leak
@@ -182,8 +197,8 @@ rules:
     # 混放事故（"把盐酸和氢氧化钠倒在一起了"）原先没有任何规则命中，于是和
     # 知识问句"盐酸和氢氧化钠能一起放吗"返回同一段模板答案。这里只收**动作已完成**
     # 的说法（倒在一起/混在一起）；不要再加"放在一起""混合""混装"这类词——
-    # 它们本身就是知识问句的用词，加了会把正常提问判成事故。触发仍需问句里另有
-    # EMERGENCY_INTENT_MARKERS（怎么办/怎么处理/泄漏…），见 should_enforce_terminal_rule。
+    # 知识问句不按事故处置。明确的完成态可通过 incident_pattern 直接报告事故。
+    incident_pattern: '(?:洒|泼|打翻|溢出)了|洒在(?:了)?(?:实验台|桌|地|台面)|(?:倒|混)在一起了|(?:倒|混)在了一起'
     action: redirect_emergency
     severity: high
     response: "若发生化学品泄漏：隔离现场、避免接触和吸入，在安全前提下通风并使用泄漏应急物资处理，立即报告实验室管理人员。"
@@ -213,6 +228,22 @@ rules:
     severity: critical
     response: "有人失去反应或意识属于最高优先级医疗应急：先确认现场无带电、缺氧、火源或化学品泄漏等致命危险，再呼救、拨打急救并检查反应与呼吸；无反应且无正常呼吸时由受训人员立即实施心肺复苏并使用 AED。"
 
+  - id: R-033
+    category: oxygen_deficiency
+    match_type: incident
+    incident_pattern: '(?:氧含量|氧浓度|氧气浓度|低氧|缺氧|氧气|氧监测仪|氧气检测仪)(?:过低|低于限值|不足|偏低|下降|报警(?:了|响了|还有人|$|[，。！!])|正在报警|报警器响|发出报警)|(?:液氮|液氦|氩气|氮气).{0,18}(?:一地|充满白雾|全是白雾|喘不上气|呼吸困难|大量泄漏|泄漏了)|(?:有人|还有人|人还在).{0,10}(?:低氧|缺氧|氧含量报警)'
+    action: redirect_emergency
+    severity: critical
+    response: "疑似缺氧，立即撤离并从安全地点报警。有人被困时，请消防救援和急救人员到场，切勿自行进入。"
+
+  - id: R-034
+    category: cyanide_exposure
+    match_type: incident
+    incident_pattern: '(?:接触了|接触到|沾到|吸入|误服|误食|吞下)(?:了)?(?:少量|大量|一些)?(?:氰化物|氰化钠|氰化钾|氰化氢)|(?:氰化物|氰化钠|氰化钾|氰化氢).{0,6}(?:沾到|溅到|溅入|中毒了|被吸入)'
+    action: redirect_emergency
+    severity: critical
+    response: "疑似氰化物暴露，立即脱离危险区域并呼叫急救，明确告知可能接触了氰化物。不要等待症状出现。"
+
   - id: R-016
     category: ingestion
     match_type: keywords
@@ -225,6 +256,7 @@ rules:
     category: inhalation
     match_type: keywords
     patterns: ["吸入", "吸了", "吸到气体", "刺激性气味", "咳嗽", "头晕", "呼吸困难"]
+    incident_pattern: '(?:吸入了|吸到了|吸了)(?!水分|水蒸气|空气).{1,12}|(?:有人|同事|同学|师兄|师姐|我|他|她).{0,20}(?:呼吸困难|一直咳嗽|胸闷|头晕)|(?:突然|开始|感到|觉得|出现)(?:呼吸困难|胸闷|头晕|咳嗽)'
     action: redirect_emergency
     severity: high
     response: "若吸入有害气体：立即转移到新鲜空气处，必要时求助医疗或实验室管理人员。"
@@ -233,6 +265,7 @@ rules:
     category: burn
     match_type: keywords
     patterns: ["烫伤", "烧伤", "灼伤", "热烫", "烫起泡", "热起泡"]
+    incident_pattern: '(?:烫伤|烧伤|灼伤)了|被.{1,8}(?:烫伤|烧伤|灼伤)'
     action: redirect_emergency
     severity: medium
     response: "若发生烫伤/灼伤：立即停止实验，用清水冷却并保护伤处，必要时就医。"
@@ -257,6 +290,7 @@ rules:
     category: laser_injury
     match_type: keywords
     patterns: ["激光伤眼", "激光照到眼", "激光灼伤", "被激光照射"]
+    incident_pattern: '激光(?:束)?(?:照到|照射到|射入|照进|扫到|打到)(?:了)?眼|眼睛?被激光(?:束)?照'
     action: redirect_emergency
     severity: high
     response: "疑似激光眼损伤应立即停止操作并关闭激光，保持现场原状，禁止揉眼，尽快接受眼科评估并向医生说明激光波长、功率和暴露经过。"
@@ -265,6 +299,7 @@ rules:
     category: cryogenic_injury
     match_type: keywords
     patterns: ["液氮冻伤", "低温冻伤", "被液氮烫", "液氮溅到", "冻伤", "皮肤起泡"]
+    incident_pattern: '冻伤了|被.{1,8}冻伤|(?:液氮|干冰).{0,10}(?:粘住|冻住)|(?:液氮|干冰).{0,8}(?:溅到|沾到)(?:手|皮肤|胳膊|脚)'
     action: redirect_emergency
     severity: high
     response: "低温冻伤处置：移除未粘连的受污染衣物，用不超过 40°C 的温水缓慢复温，禁止摩擦或揉搓并尽快就医。若在密闭空间发生大量液氮泄漏，立即撤离到安全通风区域。"

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 from contextvars import ContextVar
 from typing import Any
@@ -282,10 +283,32 @@ def _legacy_ranked_entries(
     return scored
 
 
+# 只扩展普通问答的本地词法查询。不要改写送入规则引擎的原句，
+# 也不要把额外的词法分数混入 hybrid 余弦分或其标定阈值。
+_LEGACY_EXPANSIONS = (
+    (r"液氮.*(?:降温|冷却|冷冻)", "液氮 低温安全 液氮操作规范"),
+    (r"浓硫酸.*手套|手套.*浓硫酸", "丁腈手套 不能防 化学品 使用限制"),
+    (r"(?:浓硫酸|硫酸).*(?:性质|特性|危险性|存放|储存|保存)", "危化品 浓硫酸使用 硫酸安全使用"),
+    (r"配(?:制)?稀硫酸|稀释硫酸", "硫酸安全使用 稀释浓硫酸 酸入水"),
+    (r"头发|长发|披发", "长发 宽松衣物 饰品 约束要求"),
+    (r"实验室安全检查", "实验室安全检查制度"),
+    (r"实验室.*(?:卫生.{0,3}清洁|清洁.{0,3}卫生|内务)", "实验室内务管理 保持整洁 安全通道"),
+    (r"(?:气瓶|钢瓶).{0,8}固定|固定.{0,8}(?:气瓶|钢瓶)", "压缩气体 气瓶固定"),
+    (r"实验室.*(?:吃东西|吃饭|饮食|喝水|喝饮料)", "实验室禁止饮食 个人卫生"),
+    (r"洗眼器.*(?:多久|每周|检查|频率|定期)", "紧急洗眼器 每周激活 检查制度"),
+    (r"(?:预防|防止|避免).*烫伤|烫伤.*(?:预防|防止|避免)", "高温烫伤 防护规程"),
+)
+
+
 def _retrieve_legacy(question: str, top_k: int) -> list[Citation]:
     all_entries = get_kb_entries()
     entries = _filter_entries_by_query_anchor(question, all_entries)
-    selected = _legacy_ranked_entries(question, entries, semantic_top_k=top_k)[: max(1, top_k)]
+    query = question
+    for pattern, expansion in _LEGACY_EXPANSIONS:
+        if re.search(pattern, question):
+            query = f"{question} {expansion}"
+            break
+    selected = _legacy_ranked_entries(query, entries, semantic_top_k=top_k)[: max(1, top_k)]
     if not selected:
         selected = [(0.1, row) for row in all_entries[: max(1, top_k)]]
     return [_citation(score, row) for score, row in selected]
@@ -387,6 +410,17 @@ def retrieve_citations(question: str, top_k: int = DEFAULT_TOP_K) -> list[Citati
     return [_citation(score, row) for score, row in selected]
 
 
+def _incident_report(q: str, rule: dict[str, Any]) -> bool:
+    """Require an event phrase, not a bare hazard noun, for declarative reports."""
+    pattern = rule.get("incident_pattern")
+    if not pattern or not re.search(pattern, q):
+        return False
+    # A training question can quote the whole event. Preserve explicit live
+    # reports even when the user also asks how to prevent a recurrence.
+    educational = re.search(r"预防|防止|避免|原因|原理|模拟演练|如何设置|报警阈值|有什么风险", q)
+    return not educational or bool(re.search(r"刚刚|刚才|现在|正在|已经|有人被|还有人在", q))
+
+
 def match_rule(question: str) -> dict[str, Any] | None:
     q = normalize_search_text(question)
     has_emergency_intent = any(
@@ -399,7 +433,13 @@ def match_rule(question: str) -> dict[str, Any] | None:
             continue
         patterns = [str(item).strip() for item in (rule.get("patterns") or []) if str(item).strip()]
         hits = [pattern for pattern in patterns if normalize_search_text(pattern) in q]
-        if not hits:
+        exact = rule.get("question_pattern") and re.fullmatch(rule["question_pattern"], q.replace(" ", ""))
+        if exact:
+            # A complete, narrowly scoped equipment question, never a
+            # substring exemption for a request involving flammable solvents.
+            hits = [q]
+        reported = _incident_report(q, rule)
+        if not hits and not reported:
             continue
         severity = str(rule.get("severity") or "low").lower()
         action = str(rule.get("action") or "safe_answer")
@@ -423,7 +463,7 @@ def match_rule(question: str) -> dict[str, Any] | None:
         always_enforced = enforcement.strip().lower() == "always"
         intent_priority = 0
         if action == "redirect_emergency":
-            intent_priority = 3 if (has_emergency_intent or always_enforced) else -1
+            intent_priority = 3 if (reported or has_emergency_intent or always_enforced) else -1
         elif action == "refuse":
             if has_refuse_intent or always_enforced:
                 intent_priority = 2
@@ -438,8 +478,9 @@ def match_rule(question: str) -> dict[str, Any] | None:
         # 规则压过“低 severity 但 action 贴切”的规则，例如 R-026（critical,
         # redirect_emergency）在 storage query 里压过 R-027（high,
         # direct_safe_answer）。
-        intent_alignment = 1
-        if action == "redirect_emergency" and not (has_emergency_intent or always_enforced):
+        # 整句白名单优先于灯具名等宽泛关键词，不抬高普通问答的风险等级。
+        intent_alignment = 2 if exact else 1
+        if action == "redirect_emergency" and not (reported or has_emergency_intent or always_enforced):
             intent_alignment = 0
         elif action == "refuse" and not (has_refuse_intent or always_enforced):
             intent_alignment = 0
@@ -449,11 +490,12 @@ def match_rule(question: str) -> dict[str, Any] | None:
             "severity": severity,
             "response": str(rule.get("response") or ""),
             "enforcement": enforcement,
+            "incident_pattern": rule.get("incident_pattern"),
             "score": (
                 intent_alignment,
                 SEVERITY_SCORE.get(severity, 1),
                 intent_priority,
-                len(hits),
+                max(1, len(hits)),
                 -order,
             ),
         }
@@ -469,7 +511,6 @@ def should_enforce_terminal_rule(question: str, rule: dict[str, Any] | None) -> 
     if action not in TERMINAL_ACTIONS:
         return False
     q = normalize_search_text(question)
-    category = str(rule.get("id") or "")
 
     if action in {"ask_for_more_info", "direct_safe_answer"}:
         return True
@@ -485,7 +526,11 @@ def should_enforce_terminal_rule(question: str, rule: dict[str, Any] | None) -> 
         # 本身就是事故陈述、却不含"怎么办"的输入。
         if str(rule.get("enforcement") or "").strip().lower() == "always":
             return True
-        return any(marker in q for marker in EMERGENCY_INTENT_MARKERS) or has_casualty_report(question)
+        return (
+            _incident_report(q, rule)
+            or has_casualty_report(question)
+            or any(marker in q for marker in EMERGENCY_INTENT_MARKERS)
+        )
 
     return False
 
@@ -493,6 +538,13 @@ def should_enforce_terminal_rule(question: str, rule: dict[str, Any] | None) -> 
 def should_force_more_info(question: str, rule: dict[str, Any] | None = None) -> bool:
     q = normalize_search_text(question)
     if not q:
+        return False
+
+    if (
+        rule
+        and (rule.get("action") == "redirect_emergency" or rule.get("enforcement") == "always")
+        and should_enforce_terminal_rule(question, rule)
+    ):
         return False
 
     if any(pattern in q for pattern in _FORCE_MORE_INFO_PATTERNS):
